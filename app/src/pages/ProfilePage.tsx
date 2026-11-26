@@ -1,4 +1,10 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, {
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+} from 'react';
 import {
   Animated,
   Dimensions,
@@ -16,6 +22,7 @@ import {
   Linking,
   Platform,
   SafeAreaView,
+  RefreshControl,
 } from 'react-native';
 
 import createStyles from '../style/profilePage';
@@ -29,6 +36,8 @@ import { useAuth } from '../context/AuthContext';
 import LeaveRequest from '../components/leaveRequest';
 import Config from 'react-native-config';
 import en from '../i18n/en';
+import Clipboard from '@react-native-clipboard/clipboard';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 
 interface Organisation {
   _id: string;
@@ -47,6 +56,7 @@ interface Document {
   _id: string;
   employeeId: string;
   title: string;
+  remark?: string | null;
   files: DocumentFile[];
   createdAt: string;
   updatedAt: string;
@@ -77,6 +87,10 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
 
   const [user, setUser] = useState<User | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
+
+  // Refresh states
+  const [refreshing, setRefreshing] = useState(false);
+  const [documentsRefreshing, setDocumentsRefreshing] = useState(false);
 
   // Document preview
   const [selectedDocument, setSelectedDocument] = useState<DocumentFile | null>(
@@ -112,9 +126,11 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
     typeof route?.params?.openLeaveId === 'string'
       ? route.params.openLeaveId
       : undefined;
+
   const notificationType = String(
     route?.params?.notificationType || '',
   ).toUpperCase();
+
   const handledLeaveId = useRef<string | null>(null);
 
   const [employeeModal, setEmployeeModal] = useState<
@@ -128,6 +144,9 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
   const { theme, isDarkMode, toggleTheme } = useTheme();
 
   const styles = useMemo(() => createStyles(theme), [theme]);
+
+  // Refresh indicator colors
+  const refreshColors = useMemo(() => [theme.primary], [theme.primary]);
 
   useEffect(() => {
     if (employeeMenuVisible) {
@@ -174,17 +193,46 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
     return organisation.name || copy.notAssigned;
   };
 
+  // Initial profile loading
   useEffect(() => {
     getUser();
   }, []);
 
-  // GET USER
-  const getUser = async () => {
+  // GET EMPLOYEE DOCUMENTS
+  const getDocuments = async (): Promise<void> => {
     try {
       const token = await AsyncStorage.getItem('token');
 
       if (!token) {
-        Alert.alert(copy.sessionExpiredTitle, copy.loginAgain);
+        return;
+      }
+
+      const response = await axios.get(
+        `${Config.API_URL}/api/documents/my-documents`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      setDocuments(response.data.documents || []);
+    } catch (error: any) {
+      console.log('GET DOCUMENTS ERROR:', error?.response?.data || error);
+
+      throw error;
+    }
+  };
+
+  // GET USER
+  const getUser = async (showError = true): Promise<void> => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      if (!token) {
+        if (showError) {
+          Alert.alert(copy.sessionExpiredTitle, copy.loginAgain);
+        }
         return;
       }
 
@@ -202,15 +250,60 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
 
       // Documents are issued to employees only.
       if (loggedInUser?.role?.toLowerCase() === 'employee') {
-        getDocuments();
+        await getDocuments();
+      } else {
+        setDocuments([]);
       }
-    } catch (error) {
-      console.log('GET USER ERROR:', error);
-      Alert.alert(copy.errorTitle, copy.loadProfileError);
+    } catch (error: any) {
+      console.log('GET USER ERROR:', error?.response?.data || error);
+
+      if (showError) {
+        Alert.alert(copy.errorTitle, copy.loadProfileError);
+      }
+
+      throw error;
     } finally {
       setLoading(false);
     }
   };
+
+  // PULL TO REFRESH PROFILE
+  const onRefresh = useCallback(async () => {
+    if (refreshing) {
+      return;
+    }
+
+    try {
+      setRefreshing(true);
+
+      // Reload profile and employee documents.
+      await getUser(false);
+    } catch (error: any) {
+      console.log('PROFILE REFRESH ERROR:', error?.response?.data || error);
+
+      Alert.alert(copy.errorTitle, copy.loadProfileError);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing]);
+
+  // REFRESH DOCUMENTS
+  const onRefreshDocuments = useCallback(async () => {
+    if (documentsRefreshing) {
+      return;
+    }
+
+    try {
+      setDocumentsRefreshing(true);
+      await getDocuments();
+    } catch (error: any) {
+      console.log('DOCUMENT REFRESH ERROR:', error?.response?.data || error);
+
+      Alert.alert(copy.errorTitle, copy.loadProfileError);
+    } finally {
+      setDocumentsRefreshing(false);
+    }
+  }, [documentsRefreshing]);
 
   // OPEN EDIT PROFILE
   const openEditProfile = () => {
@@ -355,30 +448,6 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
     }
   };
 
-  // GET EMPLOYEE DOCUMENTS
-  const getDocuments = async () => {
-    try {
-      const token = await AsyncStorage.getItem('token');
-
-      if (!token) {
-        return;
-      }
-
-      const response = await axios.get(
-        `${Config.API_URL}/api/documents/my-documents`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      setDocuments(response.data.documents || []);
-    } catch (error: any) {
-      console.log('GET DOCUMENTS ERROR:', error?.response?.data || error);
-    }
-  };
-
   // OPEN DOCUMENT
   const openDocument = async (file: DocumentFile) => {
     if (!file.url) {
@@ -398,6 +467,84 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
       console.log('OPEN DOCUMENT ERROR:', error);
 
       Alert.alert(copy.cannotOpenDocumentTitle, copy.cannotOpenDocumentMessage);
+    }
+  };
+
+  // COPY DOCUMENT REMARK
+  const copyDocumentRemark = (remark: string | null | undefined) => {
+    const text = remark?.trim();
+
+    if (!text) {
+      Alert.alert('No Remark', 'There is no remark to copy.');
+      return;
+    }
+
+    Clipboard.setString(text);
+    Alert.alert('Copied', 'Remark copied to clipboard.');
+  };
+
+  // DOWNLOAD INDIVIDUAL DOCUMENT FILE
+  const downloadDocument = async (file: DocumentFile) => {
+    if (!file.url) {
+      Alert.alert(copy.errorTitle, copy.documentUrlUnavailable);
+      return;
+    }
+
+    try {
+      const originalName = file.originalName || file.fileName || 'document';
+      const safeFileName = originalName.replace(/[\\/:*?"<>|]/g, '_');
+      const downloadDirectory =
+        Platform.OS === 'android'
+          ? ReactNativeBlobUtil.fs.dirs.DownloadDir
+          : ReactNativeBlobUtil.fs.dirs.DocumentDir;
+      const filePath = `${downloadDirectory}/${safeFileName}`;
+
+      const config =
+        Platform.OS === 'android'
+          ? {
+              addAndroidDownloads: {
+                useDownloadManager: true,
+                notification: true,
+                title: safeFileName,
+                description: 'Downloading document',
+                mime: file.mimeType || 'application/octet-stream',
+                mediaScannable: true,
+                path: filePath,
+              },
+            }
+          : {
+              path: filePath,
+              fileCache: true,
+            };
+
+      const response = await ReactNativeBlobUtil.config(config as any).fetch(
+        'GET',
+        file.url,
+      );
+
+      if (Platform.OS === 'android') {
+        Alert.alert(
+          'Download complete',
+          'Your file has been saved to the Downloads folder.',
+        );
+      } else {
+        const downloadedPath = response.path();
+
+        if (downloadedPath) {
+          await ReactNativeBlobUtil.ios.previewDocument(downloadedPath);
+        } else {
+          Alert.alert(
+            'Download Error',
+            'File downloaded, but its location could not be determined.',
+          );
+        }
+      }
+    } catch (error) {
+      console.log('DOCUMENT DOWNLOAD ERROR:', error);
+      Alert.alert(
+        'Download failed',
+        'Unable to download this document. Please try again.',
+      );
     }
   };
 
@@ -422,6 +569,7 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
   const normalizedRole = String(user?.role || '')
     .trim()
     .toLowerCase();
+
   const isEmployee = normalizedRole === 'employee';
   const isAdmin = normalizedRole === 'admin';
 
@@ -441,7 +589,7 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
       <View style={styles.loadingContainer}>
         <Text style={styles.errorText}>{copy.loadProfileError}</Text>
 
-        <TouchableOpacity style={styles.retryButton} onPress={getUser}>
+        <TouchableOpacity style={styles.retryButton} onPress={() => getUser()}>
           <Text style={styles.retryButtonText}>{copy.tryAgain}</Text>
         </TouchableOpacity>
       </View>
@@ -455,6 +603,16 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
           style={styles.container}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={refreshColors}
+              tintColor={theme.primary}
+              progressBackgroundColor={theme.background}
+              enabled={!loading}
+            />
+          }
         >
           <View>
             {/* PROFILE HEADER */}
@@ -558,7 +716,10 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
                     <TouchableOpacity
                       style={styles.infoItem}
                       activeOpacity={0.75}
-                      onPress={() => setEmployeeModal('documents')}
+                      onPress={() => {
+                        setEmployeeModal('documents');
+                        onRefreshDocuments();
+                      }}
                     >
                       <View style={styles.infoIcon}>
                         <Ionicons
@@ -648,7 +809,9 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
 
                   <Switch value={isDarkMode} onValueChange={toggleTheme} />
                 </View>
+
                 <View style={styles.divider} />
+
                 {/* EMPLOYEE LEAVE REQUEST */}
                 {isEmployee && (
                   <TouchableOpacity
@@ -681,6 +844,7 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
                 {isAdmin && (
                   <>
                     <View style={styles.divider} />
+
                     <TouchableOpacity
                       style={styles.settingItem}
                       activeOpacity={0.7}
@@ -808,6 +972,7 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
             >
               {copy.logoutTitle}
             </Text>
+
             <Text
               style={{
                 color: theme.text,
@@ -1108,6 +1273,7 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
                 >
                   {copy.leaveRequest}
                 </Text>
+
                 <Text
                   style={{
                     color: theme.text,
@@ -1162,126 +1328,343 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
         visible={employeeModal === 'documents'}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setEmployeeModal(null)}
       >
         <View
           style={{
             flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.5)',
+            backgroundColor: 'rgba(10, 18, 35, 0.48)',
             justifyContent: 'flex-end',
           }}
         >
           <View
             style={{
+              height: '88%',
               backgroundColor: theme.background,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              padding: 20,
-              height: '80%',
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              paddingTop: 20,
+              paddingHorizontal: 18,
+              paddingBottom: Platform.OS === 'ios' ? 24 : 14,
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: theme.text + '12',
             }}
           >
-            {/* DOCUMENT MODAL HEADER */}
             <View
               style={{
                 flexDirection: 'row',
-                justifyContent: 'space-between',
                 alignItems: 'center',
+                justifyContent: 'space-between',
                 marginBottom: 18,
               }}
             >
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text
                   style={{
                     color: theme.text,
-                    fontSize: 20,
-                    fontWeight: '700',
+                    fontSize: 23,
+                    fontWeight: '800',
+                    letterSpacing: -0.4,
                   }}
                 >
                   {copy.myDocuments}
                 </Text>
-
-                <Text
+                <View
                   style={{
-                    color: theme.text,
-                    opacity: 0.65,
-                    marginTop: 4,
+                    alignSelf: 'flex-start',
+                    marginTop: 7,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 20,
+                    backgroundColor: theme.primary + '12',
                   }}
                 >
-                  {copy.documentCount(documents.length)}
-                </Text>
+                  <Text
+                    style={{
+                      color: theme.primary,
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {copy.documentCount(documents.length)}
+                  </Text>
+                </View>
               </View>
 
               <TouchableOpacity
                 onPress={() => setEmployeeModal(null)}
-                style={{ padding: 8 }}
+                activeOpacity={0.75}
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: theme.white,
+                  borderWidth: 1,
+                  borderColor: theme.text + '15',
+                }}
               >
-                <Ionicons name="close" size={24} color={theme.text} />
+                <Ionicons name="close" size={23} color={theme.text} />
               </TouchableOpacity>
             </View>
 
-            {/* DOCUMENT LIST */}
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <View
+              style={{
+                height: 1,
+                backgroundColor: theme.text,
+                opacity: 0.1,
+                marginBottom: 14,
+              }}
+            />
+
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingBottom: 28 }}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={documentsRefreshing}
+                  onRefresh={onRefreshDocuments}
+                  colors={refreshColors}
+                  tintColor={theme.primary}
+                  progressBackgroundColor={theme.background}
+                />
+              }
+            >
               {documents.length === 0 ? (
                 <View
                   style={{
                     alignItems: 'center',
-                    paddingVertical: 45,
+                    justifyContent: 'center',
+                    paddingVertical: 64,
+                    paddingHorizontal: 24,
+                    borderRadius: 20,
+                    backgroundColor: theme.white,
+                    borderWidth: 1,
+                    borderColor: theme.text + '12',
                   }}
                 >
-                  <Ionicons
-                    name="document-outline"
-                    size={42}
-                    color={theme.text}
-                  />
-
+                  <View
+                    style={{
+                      width: 66,
+                      height: 66,
+                      borderRadius: 22,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: theme.primary + '12',
+                    }}
+                  >
+                    <Ionicons
+                      name="folder-open-outline"
+                      size={30}
+                      color={theme.primary}
+                    />
+                  </View>
                   <Text
                     style={{
                       color: theme.text,
-                      marginTop: 12,
-                      opacity: 0.7,
+                      fontSize: 16,
+                      fontWeight: '700',
+                      marginTop: 16,
                     }}
                   >
-                    {copy.noDocuments}
+                    {documentsRefreshing
+                      ? copy.loadingProfile
+                      : copy.noDocuments}
                   </Text>
+                  {!documentsRefreshing && (
+                    <TouchableOpacity
+                      onPress={onRefreshDocuments}
+                      activeOpacity={0.75}
+                      style={{
+                        marginTop: 14,
+                        paddingHorizontal: 18,
+                        paddingVertical: 10,
+                        borderRadius: 12,
+                        backgroundColor: theme.primary + '12',
+                      }}
+                    >
+                      <Text style={{ color: theme.primary, fontWeight: '700' }}>
+                        {copy.tryAgain}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               ) : (
                 documents.map(document => (
-                  <View key={document._id} style={{ marginBottom: 22 }}>
-                    <Text
-                      style={{
-                        color: theme.text,
-                        fontSize: 15,
-                        fontWeight: '600',
-                        marginBottom: 12,
-                      }}
-                    >
-                      {document.title}
-                    </Text>
-
+                  <View
+                    key={document._id}
+                    style={{
+                      marginBottom: 15,
+                      padding: 15,
+                      borderRadius: 20,
+                      backgroundColor: theme.white,
+                      borderWidth: 1,
+                      borderColor: theme.text + '12',
+                    }}
+                  >
                     <View
                       style={{
                         flexDirection: 'row',
-                        flexWrap: 'wrap',
-                        gap: 12,
+                        alignItems: 'center',
+                        marginBottom: document.remark?.trim() ? 12 : 14,
                       }}
                     >
-                      {document.files.map(file => (
+                      <View
+                        style={{
+                          width: 42,
+                          height: 42,
+                          borderRadius: 13,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: theme.primary + '12',
+                          marginRight: 11,
+                        }}
+                      >
+                        <Ionicons
+                          name="document-text-outline"
+                          size={21}
+                          color={theme.primary}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={{
+                            color: theme.text,
+                            fontSize: 16,
+                            fontWeight: '800',
+                          }}
+                        >
+                          {document.title}
+                        </Text>
+                        <Text
+                          style={{
+                            color: theme.text,
+                            opacity: 0.55,
+                            fontSize: 11,
+                            marginTop: 3,
+                          }}
+                        >
+                          {document.files.length}{' '}
+                          {document.files.length === 1 ? 'file' : 'files'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {!!document.remark?.trim() && (
+                      <View
+                        style={{
+                          marginBottom: 14,
+                          padding: 13,
+                          borderRadius: 14,
+                          backgroundColor: theme.background,
+                          borderWidth: 1,
+                          borderColor: theme.text + '12',
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginBottom: 7,
+                          }}
+                        >
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Ionicons
+                              name="chatbox-ellipses-outline"
+                              size={15}
+                              color={theme.primary}
+                            />
+                            <Text
+                              style={{
+                                color: theme.text,
+                                fontSize: 12,
+                                fontWeight: '800',
+                                marginLeft: 6,
+                              }}
+                            >
+                              Remark
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => copyDocumentRemark(document.remark)}
+                            activeOpacity={0.75}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              paddingVertical: 5,
+                              paddingHorizontal: 7,
+                            }}
+                          >
+                            <Ionicons
+                              name="copy-outline"
+                              size={15}
+                              color={theme.primary}
+                            />
+                            <Text
+                              style={{
+                                color: theme.primary,
+                                fontSize: 12,
+                                fontWeight: '700',
+                                marginLeft: 5,
+                              }}
+                            >
+                              Copy
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                        <Text
+                          style={{
+                            color: theme.text,
+                            fontSize: 13,
+                            lineHeight: 20,
+                          }}
+                        >
+                          {document.remark.trim()}
+                        </Text>
+                      </View>
+                    )}
+
+                    {document.files.map(file => (
+                      <View
+                        key={file._id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          padding: 10,
+                          marginTop: 7,
+                          borderRadius: 15,
+                          backgroundColor: theme.background,
+                          borderWidth: 1,
+                          borderColor: theme.text + '10',
+                        }}
+                      >
                         <TouchableOpacity
-                          key={file._id}
-                          activeOpacity={0.8}
+                          activeOpacity={0.75}
                           onPress={() => openDocument(file)}
                           style={{
-                            width: '47%',
-                            marginBottom: 8,
+                            flex: 1,
+                            minWidth: 0,
+                            flexDirection: 'row',
+                            alignItems: 'center',
                           }}
                         >
                           {file.mimeType?.startsWith('image/') ? (
                             <Image
                               source={{ uri: file.url }}
                               style={{
-                                width: '100%',
-                                height: 125,
-                                borderRadius: 12,
+                                width: 54,
+                                height: 54,
+                                borderRadius: 11,
                                 backgroundColor: '#E5E7EB',
                               }}
                               resizeMode="cover"
@@ -1289,12 +1672,12 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
                           ) : (
                             <View
                               style={{
-                                height: 125,
-                                borderRadius: 12,
-                                backgroundColor: theme.white,
-                                justifyContent: 'center',
+                                width: 54,
+                                height: 54,
+                                borderRadius: 11,
                                 alignItems: 'center',
-                                padding: 12,
+                                justifyContent: 'center',
+                                backgroundColor: theme.primary + '12',
                               }}
                             >
                               <Ionicons
@@ -1303,37 +1686,70 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ route }) => {
                                     ? 'document-text-outline'
                                     : 'document-outline'
                                 }
-                                size={42}
-                                color={theme.text}
+                                size={25}
+                                color={theme.primary}
                               />
-
-                              <Text
-                                style={{
-                                  color: theme.text,
-                                  fontSize: 11,
-                                  marginTop: 8,
-                                }}
-                              >
-                                {file.mimeType === 'application/pdf'
-                                  ? copy.pdfDocument
-                                  : copy.openDocument}
-                              </Text>
                             </View>
                           )}
+                          <View
+                            style={{ flex: 1, minWidth: 0, marginLeft: 11 }}
+                          >
+                            <Text
+                              numberOfLines={2}
+                              style={{
+                                color: theme.text,
+                                fontSize: 12,
+                                fontWeight: '700',
+                                lineHeight: 17,
+                              }}
+                            >
+                              {file.originalName || file.fileName}
+                            </Text>
+                            <Text
+                              style={{
+                                color: theme.text,
+                                opacity: 0.55,
+                                fontSize: 11,
+                                marginTop: 4,
+                              }}
+                            >
+                              Tap to preview
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
 
+                        <TouchableOpacity
+                          activeOpacity={0.75}
+                          onPress={() => downloadDocument(file)}
+                          style={{
+                            minHeight: 38,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            paddingHorizontal: 11,
+                            marginLeft: 8,
+                            borderRadius: 11,
+                            backgroundColor: theme.primary,
+                          }}
+                        >
+                          <Ionicons
+                            name="download-outline"
+                            size={16}
+                            color="#FFFFFF"
+                          />
                           <Text
-                            numberOfLines={2}
                             style={{
-                              color: theme.text,
-                              fontSize: 12,
-                              marginTop: 7,
+                              color: '#FFFFFF',
+                              fontSize: 11,
+                              fontWeight: '800',
+                              marginLeft: 5,
                             }}
                           >
-                            {file.originalName || file.fileName}
+                            Download
                           </Text>
                         </TouchableOpacity>
-                      ))}
-                    </View>
+                      </View>
+                    ))}
                   </View>
                 ))
               )}

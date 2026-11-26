@@ -149,8 +149,8 @@ const LoginPage = () => {
               <Image
                 source={companyIcon}
                 style={{
-                  width: 90,
-                  height: 90,
+                  width: 120,
+                  height: 120,
                   resizeMode: 'contain',
                 }}
                 accessibilityLabel={en.auth.companyLogo}

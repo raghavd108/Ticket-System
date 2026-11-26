@@ -804,6 +804,113 @@ const OfferPage: React.FC<OfferPageProps> = ({ user, token: propToken }) => {
   };
 
   // --------------------------------------------------
+  // PUBLISH DIRECTLY FROM THE CREATE / EDIT FORM
+  // --------------------------------------------------
+
+  const publishFormOffer = () => {
+    if (!validateForm()) {
+      return;
+    }
+
+    Alert.alert(
+      'Publish offer',
+      'Publish this offer now? Notifications will be sent to the targeted clients.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Publish now',
+          onPress: async () => {
+            let savedOfferId = editingOfferId;
+
+            try {
+              setSaving(true);
+
+              const headers = await getHeaders();
+              const payload = getPayload();
+
+              if (savedOfferId) {
+                await axios.patch(
+                  `${API_BASE_URL}/api/offers/${savedOfferId}`,
+                  payload,
+                  { headers },
+                );
+              } else {
+                const createResponse = await axios.post(
+                  `${API_BASE_URL}/api/offers`,
+                  payload,
+                  { headers },
+                );
+
+                const createdOffer =
+                  createResponse.data?.offer ||
+                  createResponse.data?.data?.offer ||
+                  createResponse.data?.data ||
+                  createResponse.data;
+
+                savedOfferId =
+                  createdOffer?.id ||
+                  createdOffer?._id ||
+                  createResponse.data?.offerId ||
+                  createResponse.data?.id ||
+                  createResponse.data?._id ||
+                  null;
+              }
+
+              if (!savedOfferId) {
+                setFormVisible(false);
+                resetForm();
+                await fetchOffers();
+
+                Alert.alert(
+                  'Draft saved',
+                  'The offer was saved, but the server did not return its ID. You can publish it from the Drafts tab.',
+                );
+                return;
+              }
+
+              const publishResponse = await axios.post(
+                `${API_BASE_URL}/api/offers/${savedOfferId}/publish`,
+                {},
+                { headers },
+              );
+
+              const recipientCount =
+                publishResponse.data?.notifiedClients ??
+                publishResponse.data?.recipientCount ??
+                0;
+
+              setFormVisible(false);
+              resetForm();
+              setPreviewVisible(false);
+              setActiveTab('PUBLISHED');
+              await fetchOffers();
+
+              Alert.alert(
+                'Published',
+                `Offer published successfully. Targeted clients: ${recipientCount}.`,
+              );
+            } catch (error: any) {
+              console.log(
+                'Publish offer from form error:',
+                error?.response?.data || error.message,
+              );
+
+              const message =
+                error?.response?.data?.message ||
+                'Unable to publish offer. If the offer was already saved, check the Drafts tab.';
+
+              Alert.alert('Publish failed', message);
+              await fetchOffers();
+            } finally {
+              setSaving(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  // --------------------------------------------------
   // PREVIEW
   // --------------------------------------------------
 
@@ -1474,24 +1581,59 @@ const OfferPage: React.FC<OfferPageProps> = ({ user, token: propToken }) => {
 
             <View style={styles.formButtons}>
               <TouchableOpacity
-                style={styles.secondaryButton}
+                style={[styles.formActionButton, styles.cancelFormButton]}
+                onPress={() => {
+                  setFormVisible(false);
+                  setCalendarVisible(false);
+                  setOrganisationPickerVisible(false);
+                }}
+                disabled={saving || uploading}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.cancelFormButtonText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.formActionButton, styles.secondaryButton]}
                 onPress={openFormPreview}
                 disabled={saving || uploading}
+                activeOpacity={0.8}
               >
                 <Text style={styles.secondaryButtonText}>Preview</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.primaryButton}
+                style={[styles.formActionButton, styles.saveDraftButton]}
                 onPress={saveOffer}
                 disabled={saving || uploading}
+                activeOpacity={0.8}
+              >
+                {saving ? (
+                  <ActivityIndicator color={theme.primary} />
+                ) : (
+                  <Text style={styles.saveDraftButtonText}>
+                    {editingOfferId ? 'Update draft' : 'Save as Draft'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.formActionButton, styles.publishFormButton]}
+                onPress={publishFormOffer}
+                disabled={saving || uploading}
+                activeOpacity={0.8}
               >
                 {saving ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.primaryButtonText}>
-                    {editingOfferId ? 'Update draft' : 'Save draft'}
-                  </Text>
+                  <>
+                    <Ionicons
+                      name="paper-plane-outline"
+                      size={16}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.publishFormButtonText}>Publish</Text>
+                  </>
                 )}
               </TouchableOpacity>
             </View>
@@ -2399,9 +2541,57 @@ const createStyles = (theme: any) =>
 
     formButtons: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
       gap: 10,
       marginTop: 25,
       marginBottom: 25,
+    },
+
+    formActionButton: {
+      width: '48%',
+      minHeight: 47,
+      borderRadius: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'row',
+    },
+
+    cancelFormButton: {
+      backgroundColor: theme.white,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+
+    cancelFormButtonText: {
+      color: theme.text,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+
+    saveDraftButton: {
+      backgroundColor: theme.primarySoft,
+      borderWidth: 1,
+      borderColor: theme.primary,
+    },
+
+    saveDraftButtonText: {
+      color: theme.primary,
+      fontSize: 13,
+      fontWeight: '800',
+    },
+
+    publishFormButton: {
+      backgroundColor: theme.primary,
+    },
+
+    publishFormButtonText: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '800',
+      marginLeft: 7,
     },
 
     primaryButton: {

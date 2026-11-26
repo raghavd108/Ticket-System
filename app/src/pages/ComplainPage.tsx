@@ -915,7 +915,7 @@ const ComplainPage = () => {
           styles.container,
           {
             flex: 1,
-            backgroundColor: isDarkMode ? '#24231F' : '#F0E7D9',
+            backgroundColor: isDarkMode ? theme.background : '#93a5e3',
           },
         ]}
         edges={['top', 'left', 'right']}
@@ -941,7 +941,7 @@ const ComplainPage = () => {
             style={[
               styles.headerBackground,
               {
-                backgroundColor: isDarkMode ? theme.background : '#F0E7DA',
+                backgroundColor: isDarkMode ? theme.background : '#93a5e3',
               },
             ]}
           >
@@ -2171,28 +2171,28 @@ const ComplainPage = () => {
                           {(!!selectedEmployeeId ||
                             !!selectedComplaint.assignedEmployeeId ||
                             !!selectedComplaint.assignedEmployee) && (
-                          <TouchableOpacity
-                            style={[
-                              styles.premiumAssignButton,
-                              { opacity: assigningTicket ? 0.65 : 1 },
-                            ]}
-                            activeOpacity={0.85}
-                            disabled={assigningTicket}
-                            onPress={assignTicket}
-                          >
-                            {assigningTicket ? (
-                              <ActivityIndicator color="#FFFFFF" />
-                            ) : (
-                              <Text style={styles.premiumAssignButtonText}>
-                                {!selectedEmployeeId
-                                  ? en.tickets.removeAssignment
-                                  : selectedComplaint.assignedEmployeeId ||
-                                    selectedComplaint.assignedEmployee
-                                  ? en.tickets.reassignEmployee
-                                  : en.tickets.assignEmployee}
-                              </Text>
-                            )}
-                          </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[
+                                styles.premiumAssignButton,
+                                { opacity: assigningTicket ? 0.65 : 1 },
+                              ]}
+                              activeOpacity={0.85}
+                              disabled={assigningTicket}
+                              onPress={assignTicket}
+                            >
+                              {assigningTicket ? (
+                                <ActivityIndicator color="#FFFFFF" />
+                              ) : (
+                                <Text style={styles.premiumAssignButtonText}>
+                                  {!selectedEmployeeId
+                                    ? en.tickets.removeAssignment
+                                    : selectedComplaint.assignedEmployeeId ||
+                                      selectedComplaint.assignedEmployee
+                                    ? en.tickets.reassignEmployee
+                                    : en.tickets.assignEmployee}
+                                </Text>
+                              )}
+                            </TouchableOpacity>
                           )}
                         </>
                       ) : (

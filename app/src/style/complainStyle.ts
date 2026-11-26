@@ -41,6 +41,7 @@ const createStyles = (theme: any) => {
 
     container: {
       backgroundColor: COLORS.background,
+      paddingTop: 5,
     },
 
     adminContent: {

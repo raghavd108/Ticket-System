@@ -65,8 +65,6 @@ type FilterProps = {
   onClose?: () => void;
 };
 
-const ACCENT = '#E9AD60';
-
 type Styles = ReturnType<typeof createStyles>;
 
 /* -------------------------------------------------------
@@ -81,7 +79,7 @@ const FilterDropdown = ({
   options,
   onChange,
   styles,
-  dark,
+  theme,
   open,
   onToggle,
   onClose,
@@ -92,7 +90,7 @@ const FilterDropdown = ({
   options: Option[];
   onChange: (value: string) => void;
   styles: Styles;
-  dark: boolean;
+  theme: ReturnType<typeof useTheme>['theme'];
   open: boolean;
   onToggle: (id: string) => void;
   onClose: () => void;
@@ -119,7 +117,7 @@ const FilterDropdown = ({
           <Ionicons
             name={open ? 'chevron-up' : 'chevron-down'}
             size={17}
-            color={dark ? '#D6B27E' : '#86633C'}
+            color={theme.primaryDark}
           />
         </View>
       </TouchableOpacity>
@@ -162,7 +160,11 @@ const FilterDropdown = ({
                     ]}
                   >
                     {selectedOption && (
-                      <Ionicons name="checkmark" size={13} color="#29251F" />
+                      <Ionicons
+                        name="checkmark"
+                        size={13}
+                        color={theme.everWhite}
+                      />
                     )}
                   </View>
 
@@ -201,6 +203,7 @@ const ChoiceChips = ({
   options,
   onChange,
   styles,
+  theme,
   status = false,
 }: {
   label: string;
@@ -208,10 +211,11 @@ const ChoiceChips = ({
   options: Option[];
   onChange: (value: string) => void;
   styles: Styles;
+  theme: ReturnType<typeof useTheme>['theme'];
   status?: boolean;
 }) => {
   const statusColor = (item: string) =>
-    item === 'all' ? ACCENT : getStatusColor(item);
+    item === 'all' ? theme.primary : getStatusColor(item);
 
   return (
     <View style={styles.field}>
@@ -220,7 +224,7 @@ const ChoiceChips = ({
       <View style={styles.chipsContainer}>
         {options.map(option => {
           const selected = value === option.value;
-          const color = status ? statusColor(option.value) : ACCENT;
+          const color = status ? statusColor(option.value) : theme.primary;
 
           return (
             <TouchableOpacity
@@ -247,7 +251,7 @@ const ChoiceChips = ({
                 <Ionicons
                   name="checkmark"
                   size={14}
-                  color="#29251F"
+                  color={theme.everWhite}
                   style={styles.chipCheck}
                 />
               )}
@@ -310,8 +314,8 @@ const Filter = ({
   onApply,
   onClose,
 }: FilterProps) => {
-  const { isDarkMode } = useTheme();
-  const styles = createStyles(isDarkMode);
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
 
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [activeDatePicker, setActiveDatePicker] = useState<
@@ -465,21 +469,13 @@ const Filter = ({
             accessibilityRole="button"
             accessibilityLabel="Close filters"
           >
-            <Ionicons
-              name="close"
-              size={23}
-              color={isDarkMode ? '#F4F1E9' : '#292D27'}
-            />
+            <Ionicons name="close" size={23} color={theme.ink} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.headerMeta}>
           <View style={styles.metaIcon}>
-            <Ionicons
-              name="options-outline"
-              size={15}
-              color={isDarkMode ? '#E5B16B' : '#A96D2A'}
-            />
+            <Ionicons name="options-outline" size={15} color={theme.primary} />
           </View>
 
           <Text style={styles.metaText}>
@@ -516,6 +512,7 @@ const Filter = ({
           options={softwareOptions}
           onChange={setSoftwareFilter}
           styles={styles}
+          theme={theme}
         />
 
         {/* ORGANISATION TYPE */}
@@ -527,7 +524,7 @@ const Filter = ({
             options={organisationTypeOptions}
             onChange={setOrgTypeFilter}
             styles={styles}
-            dark={isDarkMode}
+            theme={theme}
             open={openDropdown === 'organisationType'}
             onToggle={toggleDropdown}
             onClose={() => setOpenDropdown(null)}
@@ -541,18 +538,18 @@ const Filter = ({
               <Text style={styles.label}>Organisation</Text>
 
               <View style={styles.fixedBadge}>
-                <Ionicons
-                  name="lock-closed"
-                  size={10}
-                  color={isDarkMode ? '#E7B66F' : '#946329'}
-                />
+                <Ionicons name="lock-closed" size={10} color={theme.primary} />
                 <Text style={styles.fixedText}>FIXED</Text>
               </View>
             </View>
 
             <View style={styles.organisationCard}>
               <View style={styles.organisationIcon}>
-                <Ionicons name="business-outline" size={20} color={ACCENT} />
+                <Ionicons
+                  name="business-outline"
+                  size={20}
+                  color={theme.primary}
+                />
               </View>
 
               <View style={styles.organisationInfo}>
@@ -565,7 +562,11 @@ const Filter = ({
                 </Text>
               </View>
 
-              <Ionicons name="checkmark-circle" size={20} color={ACCENT} />
+              <Ionicons
+                name="checkmark-circle"
+                size={20}
+                color={theme.primary}
+              />
             </View>
           </View>
         ) : (
@@ -582,7 +583,7 @@ const Filter = ({
             ]}
             onChange={setorganisationFilter}
             styles={styles}
-            dark={isDarkMode}
+            theme={theme}
             open={openDropdown === 'organisation'}
             onToggle={toggleDropdown}
             onClose={() => setOpenDropdown(null)}
@@ -596,6 +597,7 @@ const Filter = ({
           options={statusOptions}
           onChange={setStatusFilter}
           styles={styles}
+          theme={theme}
           status
         />
 
@@ -606,6 +608,7 @@ const Filter = ({
           options={dateOptions}
           onChange={value => setDateFilter(value as DateFilter)}
           styles={styles}
+          theme={theme}
         />
 
         {dateFilter === 'custom' && (
@@ -634,7 +637,7 @@ const Filter = ({
                       <Ionicons
                         name="calendar-outline"
                         size={17}
-                        color={isDarkMode ? '#C1C6B9' : '#66695F'}
+                        color={theme.muted}
                       />
                     </View>
                     <View style={styles.sortInfo}>
@@ -701,13 +704,7 @@ const Filter = ({
                         option.value === 'newest' ? 'arrow-down' : 'arrow-up'
                       }
                       size={17}
-                      color={
-                        selected
-                          ? '#29251F'
-                          : isDarkMode
-                          ? '#C1C6B9'
-                          : '#66695F'
-                      }
+                      color={selected ? theme.everWhite : theme.muted}
                     />
                   </View>
 
@@ -752,7 +749,7 @@ const Filter = ({
             <Ionicons
               name="information-circle-outline"
               size={19}
-              color={ACCENT}
+              color={theme.primary}
             />
 
             <Text style={styles.infoText}>
@@ -770,11 +767,7 @@ const Filter = ({
           onPress={resetFilters}
           activeOpacity={0.75}
         >
-          <Ionicons
-            name="refresh-outline"
-            size={17}
-            color={isDarkMode ? '#E8E8E0' : '#41443B'}
-          />
+          <Ionicons name="refresh-outline" size={17} color={theme.text} />
           <Text style={styles.clearButtonText}>Reset</Text>
         </TouchableOpacity>
 
@@ -787,7 +780,7 @@ const Filter = ({
         >
           <Text style={styles.applyButtonText}>Apply filters</Text>
 
-          <Ionicons name="arrow-forward" size={18} color="#29251F" />
+          <Ionicons name="arrow-forward" size={18} color={theme.everWhite} />
         </TouchableOpacity>
       </View>
     </View>
@@ -798,21 +791,21 @@ const Filter = ({
    STYLES
 ------------------------------------------------------- */
 
-const createStyles = (dark: boolean) =>
+const createStyles = (theme: ReturnType<typeof useTheme>['theme']) =>
   StyleSheet.create({
     // This component is rendered INSIDE the parent's single Modal/bottom sheet.
     // Keep it as content only: no second height, rounded sheet, border, or handle.
     container: {
       flex: 1,
       minHeight: 0,
-      backgroundColor: dark ? '#121612' : '#FCFBF8',
+      backgroundColor: theme.background,
     },
 
     header: {
       paddingHorizontal: 21,
       paddingBottom: 15,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: dark ? '#30362F' : '#EAE6DE',
+      borderBottomColor: theme.divider,
     },
 
     headerRow: {
@@ -836,7 +829,7 @@ const createStyles = (dark: boolean) =>
       width: 16,
       height: 3,
       borderRadius: 3,
-      backgroundColor: ACCENT,
+      backgroundColor: theme.accent,
       marginRight: 7,
     },
 
@@ -844,30 +837,30 @@ const createStyles = (dark: boolean) =>
       fontSize: 9,
       fontWeight: '800',
       letterSpacing: 1.3,
-      color: dark ? '#E5B16B' : '#A96D2A',
+      color: theme.primary,
     },
 
     title: {
       fontSize: 25,
       fontWeight: '800',
       letterSpacing: -0.7,
-      color: dark ? '#F5F3EC' : '#292D27',
+      color: theme.ink,
     },
 
     subtitle: {
       fontSize: 12,
       lineHeight: 17,
       marginTop: 4,
-      color: dark ? '#A0A69A' : '#7B7D73',
+      color: theme.muted,
     },
 
     closeButton: {
       width: 42,
       height: 42,
       borderRadius: 13,
-      backgroundColor: dark ? '#20251F' : '#F1EFE8',
+      backgroundColor: theme.white,
       borderWidth: 1,
-      borderColor: dark ? '#383E35' : '#E5E0D6',
+      borderColor: theme.border,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -878,7 +871,7 @@ const createStyles = (dark: boolean) =>
       marginTop: 15,
       paddingTop: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: dark ? '#30362F' : '#EAE6DE',
+      borderTopColor: theme.divider,
     },
 
     metaIcon: {
@@ -887,7 +880,7 @@ const createStyles = (dark: boolean) =>
       borderRadius: 8,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: dark ? '#30271B' : '#F6E9D6',
+      backgroundColor: theme.primarySoft,
       marginRight: 8,
     },
 
@@ -895,20 +888,20 @@ const createStyles = (dark: boolean) =>
       flex: 1,
       fontSize: 11,
       fontWeight: '600',
-      color: dark ? '#D0D4C8' : '#64675D',
+      color: theme.muted,
     },
 
     metaDivider: {
       width: 1,
       height: 15,
-      backgroundColor: dark ? '#41463C' : '#DED9CE',
+      backgroundColor: theme.divider,
       marginHorizontal: 11,
     },
 
     clearHeaderText: {
       fontSize: 11,
       fontWeight: '800',
-      color: dark ? '#E8B975' : '#A46C2F',
+      color: theme.primary,
     },
 
     scrollView: {
@@ -932,14 +925,14 @@ const createStyles = (dark: boolean) =>
       fontSize: 9,
       fontWeight: '800',
       letterSpacing: 1.2,
-      color: dark ? '#9CA393' : '#8B8C80',
+      color: theme.muted,
       marginRight: 12,
     },
 
     sectionLine: {
       flex: 1,
       height: StyleSheet.hairlineWidth,
-      backgroundColor: dark ? '#30362F' : '#E6E2D9',
+      backgroundColor: theme.divider,
     },
 
     field: {
@@ -956,7 +949,7 @@ const createStyles = (dark: boolean) =>
       fontSize: 12,
       fontWeight: '800',
       letterSpacing: 0.1,
-      color: dark ? '#E9E9E1' : '#353930',
+      color: theme.text,
       marginBottom: 9,
     },
 
@@ -983,13 +976,13 @@ const createStyles = (dark: boolean) =>
       paddingHorizontal: 13,
       borderRadius: 10,
       borderWidth: 1,
-      borderColor: dark ? '#343A33' : '#E4E0D7',
-      backgroundColor: dark ? '#191D19' : '#F6F4EF',
+      borderColor: theme.border,
+      backgroundColor: theme.input,
     },
 
     chipSelected: {
-      backgroundColor: ACCENT,
-      borderColor: ACCENT,
+      backgroundColor: theme.primary,
+      borderColor: theme.primary,
     },
 
     chipCheck: {
@@ -999,11 +992,11 @@ const createStyles = (dark: boolean) =>
     chipText: {
       fontSize: 11,
       fontWeight: '700',
-      color: dark ? '#E4E6DD' : '#4C4F46',
+      color: theme.text,
     },
 
     chipTextSelected: {
-      color: '#29251F',
+      color: theme.everWhite,
       fontWeight: '800',
     },
 
@@ -1024,12 +1017,12 @@ const createStyles = (dark: boolean) =>
       alignItems: 'center',
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: dark ? '#343A33' : '#E3DFD6',
-      backgroundColor: dark ? '#191D19' : '#F6F4EF',
+      borderColor: theme.border,
+      backgroundColor: theme.input,
     },
 
     dropdownOpen: {
-      borderColor: dark ? '#9B7849' : '#D9A45D',
+      borderColor: theme.primary,
       borderBottomLeftRadius: 8,
       borderBottomRightRadius: 8,
     },
@@ -1038,7 +1031,7 @@ const createStyles = (dark: boolean) =>
       flex: 1,
       fontSize: 13,
       fontWeight: '600',
-      color: dark ? '#F0EFE8' : '#30342D',
+      color: theme.ink,
     },
 
     dropdownIcon: {
@@ -1046,13 +1039,13 @@ const createStyles = (dark: boolean) =>
       height: 29,
       marginLeft: 10,
       borderRadius: 9,
-      backgroundColor: dark ? '#262B24' : '#ECE9E0',
+      backgroundColor: theme.primarySoft,
       alignItems: 'center',
       justifyContent: 'center',
     },
 
     dropdownIconOpen: {
-      backgroundColor: dark ? '#35291B' : '#F6E9D6',
+      backgroundColor: theme.primarySoft,
     },
 
     /* Inline dropdown panel */
@@ -1062,8 +1055,8 @@ const createStyles = (dark: boolean) =>
       elevation: 4,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: dark ? '#343A33' : '#E3DFD6',
-      backgroundColor: dark ? '#171B17' : '#FFFFFF',
+      borderColor: theme.border,
+      backgroundColor: theme.white,
       overflow: 'hidden',
     },
 
@@ -1074,21 +1067,21 @@ const createStyles = (dark: boolean) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: dark ? '#343A33' : '#EAE6DE',
-      backgroundColor: dark ? '#1C211B' : '#F8F6F1',
+      borderBottomColor: theme.divider,
+      backgroundColor: theme.white,
     },
 
     optionsCaptionText: {
       fontSize: 9,
       fontWeight: '800',
       letterSpacing: 0.8,
-      color: dark ? '#A8AD9F' : '#858679',
+      color: theme.muted,
     },
 
     optionsCount: {
       fontSize: 10,
       fontWeight: '600',
-      color: dark ? '#A8AD9F' : '#858679',
+      color: theme.muted,
     },
 
     optionsContent: {
@@ -1106,7 +1099,7 @@ const createStyles = (dark: boolean) =>
     },
 
     inlineOptionSelected: {
-      backgroundColor: dark ? '#30271B' : '#FBF0DF',
+      backgroundColor: theme.primarySoft,
     },
 
     optionPressed: {
@@ -1118,26 +1111,26 @@ const createStyles = (dark: boolean) =>
       height: 20,
       borderRadius: 7,
       borderWidth: 1,
-      borderColor: dark ? '#50574B' : '#D7D3C8',
+      borderColor: theme.border,
       alignItems: 'center',
       justifyContent: 'center',
       marginRight: 10,
     },
 
     optionMarkerSelected: {
-      backgroundColor: ACCENT,
-      borderColor: ACCENT,
+      backgroundColor: theme.primary,
+      borderColor: theme.primary,
     },
 
     inlineOptionText: {
       flex: 1,
       fontSize: 12,
       fontWeight: '600',
-      color: dark ? '#E5E7DE' : '#393D34',
+      color: theme.text,
     },
 
     inlineOptionTextSelected: {
-      color: dark ? '#F1C27F' : '#8B5D24',
+      color: theme.primary,
       fontWeight: '800',
     },
 
@@ -1145,7 +1138,7 @@ const createStyles = (dark: boolean) =>
       paddingHorizontal: 6,
       paddingVertical: 4,
       borderRadius: 5,
-      backgroundColor: dark ? '#46341E' : '#F3DFBF',
+      backgroundColor: theme.orangeSoft,
       marginLeft: 6,
     },
 
@@ -1153,7 +1146,7 @@ const createStyles = (dark: boolean) =>
       fontSize: 8,
       fontWeight: '800',
       letterSpacing: 0.2,
-      color: dark ? '#F4C27F' : '#8B5D24',
+      color: theme.primary,
     },
 
     /* Organisation */
@@ -1165,14 +1158,14 @@ const createStyles = (dark: boolean) =>
       paddingHorizontal: 9,
       paddingVertical: 5,
       borderRadius: 7,
-      backgroundColor: dark ? '#35291B' : '#F6E9D6',
+      backgroundColor: theme.primarySoft,
     },
 
     fixedText: {
       fontSize: 9,
       fontWeight: '800',
       letterSpacing: 0.5,
-      color: dark ? '#E7B66F' : '#946329',
+      color: theme.primary,
     },
 
     organisationCard: {
@@ -1183,15 +1176,15 @@ const createStyles = (dark: boolean) =>
       paddingVertical: 10,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: dark ? '#343A33' : '#E3DFD6',
-      backgroundColor: dark ? '#191D19' : '#F6F4EF',
+      borderColor: theme.border,
+      backgroundColor: theme.input,
     },
 
     organisationIcon: {
       width: 36,
       height: 36,
       borderRadius: 10,
-      backgroundColor: dark ? '#35291B' : '#F6E9D6',
+      backgroundColor: theme.primarySoft,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1205,13 +1198,13 @@ const createStyles = (dark: boolean) =>
     organisationName: {
       fontSize: 12,
       fontWeight: '800',
-      color: dark ? '#F0EFE8' : '#30342D',
+      color: theme.ink,
     },
 
     organisationDescription: {
       marginTop: 3,
       fontSize: 10,
-      color: dark ? '#929A8E' : '#85877E',
+      color: theme.muted,
     },
 
     /* Sort rows */
@@ -1228,13 +1221,13 @@ const createStyles = (dark: boolean) =>
       paddingVertical: 9,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: dark ? '#343A33' : '#E3DFD6',
-      backgroundColor: dark ? '#191D19' : '#F6F4EF',
+      borderColor: theme.border,
+      backgroundColor: theme.input,
     },
 
     sortOptionSelected: {
-      backgroundColor: dark ? '#30271B' : '#FBF0DF',
-      borderColor: dark ? '#8B693D' : '#E1B779',
+      backgroundColor: theme.primarySoft,
+      borderColor: theme.primary,
     },
 
     sortIcon: {
@@ -1243,11 +1236,11 @@ const createStyles = (dark: boolean) =>
       borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: dark ? '#282D26' : '#EAE7DF',
+      backgroundColor: theme.primarySoft,
     },
 
     sortIconSelected: {
-      backgroundColor: ACCENT,
+      backgroundColor: theme.primary,
     },
 
     sortInfo: {
@@ -1258,21 +1251,21 @@ const createStyles = (dark: boolean) =>
     sortText: {
       fontSize: 12,
       fontWeight: '700',
-      color: dark ? '#E4E6DD' : '#4C4F46',
+      color: theme.text,
     },
 
     sortTextSelected: {
-      color: dark ? '#F4C27F' : '#8B5D24',
+      color: theme.primary,
     },
 
     sortDescription: {
       fontSize: 10,
       marginTop: 3,
-      color: dark ? '#959C90' : '#85877E',
+      color: theme.muted,
     },
 
     sortDescriptionSelected: {
-      color: dark ? '#C3AE8F' : '#98774D',
+      color: theme.primaryDark,
     },
 
     sortRadio: {
@@ -1280,20 +1273,20 @@ const createStyles = (dark: boolean) =>
       height: 18,
       borderRadius: 9,
       borderWidth: 1.5,
-      borderColor: dark ? '#62695E' : '#C5C4B9',
+      borderColor: theme.light,
       alignItems: 'center',
       justifyContent: 'center',
     },
 
     sortRadioSelected: {
-      borderColor: ACCENT,
+      borderColor: theme.primary,
     },
 
     sortRadioDot: {
       width: 9,
       height: 9,
       borderRadius: 5,
-      backgroundColor: ACCENT,
+      backgroundColor: theme.primary,
     },
 
     /* Client information */
@@ -1303,9 +1296,9 @@ const createStyles = (dark: boolean) =>
       alignItems: 'flex-start',
       padding: 12,
       borderRadius: 12,
-      backgroundColor: dark ? '#201D17' : '#F8F0E3',
+      backgroundColor: theme.blueSoft,
       borderWidth: 1,
-      borderColor: dark ? '#403426' : '#EDDFC8',
+      borderColor: theme.border,
     },
 
     infoText: {
@@ -1313,7 +1306,7 @@ const createStyles = (dark: boolean) =>
       marginLeft: 9,
       fontSize: 11,
       lineHeight: 17,
-      color: dark ? '#C0B9A9' : '#706858',
+      color: theme.text,
     },
 
     /* Footer */
@@ -1325,9 +1318,9 @@ const createStyles = (dark: boolean) =>
       paddingHorizontal: 18,
       paddingTop: 12,
       paddingBottom: 18,
-      backgroundColor: dark ? '#121612' : '#FCFBF8',
+      backgroundColor: theme.background,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: dark ? '#30362F' : '#E8E4DB',
+      borderTopColor: theme.divider,
     },
 
     clearButton: {
@@ -1340,14 +1333,14 @@ const createStyles = (dark: boolean) =>
       paddingHorizontal: 13,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: dark ? '#41473D' : '#DDD9CF',
-      backgroundColor: dark ? '#1A1F19' : '#F5F3ED',
+      borderColor: theme.border,
+      backgroundColor: theme.input,
     },
 
     clearButtonText: {
       fontSize: 12,
       fontWeight: '800',
-      color: dark ? '#E8E8E0' : '#41443B',
+      color: theme.text,
     },
 
     applyButton: {
@@ -1359,14 +1352,14 @@ const createStyles = (dark: boolean) =>
       gap: 10,
       paddingHorizontal: 14,
       borderRadius: 12,
-      backgroundColor: ACCENT,
+      backgroundColor: theme.primary,
     },
 
     applyButtonText: {
       fontSize: 13,
       fontWeight: '800',
       letterSpacing: 0.1,
-      color: '#29251F',
+      color: theme.everWhite,
     },
   });
 

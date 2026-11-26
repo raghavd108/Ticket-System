@@ -439,6 +439,9 @@ async function register(req, res) {
 
         isSuperAdmin: false,
 
+        // Newly created accounts must change their password after first login.
+        mustChangePassword: true,
+
         ...(role === "client" && employeeIds.length > 0
           ? {
               assignedEmployees: {
@@ -625,6 +628,10 @@ async function login(req, res) {
           : null,
         designation: user.designation,
         isSuperAdmin: user.isSuperAdmin === true,
+
+        // Frontend uses this flag to show only the password-change screen.
+        mustChangePassword: user.mustChangePassword === true,
+
         permissions: buildUserPermissions(user),
         designationRef: user.designationRef
           ? {
@@ -645,6 +652,151 @@ async function login(req, res) {
 
     return res.status(500).json({
       message: "Server error",
+    });
+  }
+}
+
+// =====================================================
+// COMPLETE INITIAL / ADMIN-RESET PASSWORD CHANGE
+// =====================================================
+
+async function completeInitialPasswordChange(req, res) {
+  try {
+    const { newPassword, confirmPassword } = req.body || {};
+
+    if (
+      typeof newPassword !== "string" ||
+      typeof confirmPassword !== "string" ||
+      !newPassword ||
+      !confirmPassword
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "New password and confirm password are required",
+      });
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters long",
+      });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Passwords do not match",
+      });
+    }
+
+    // Check JWT configuration before changing the password.
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET is not configured");
+
+      return res.status(500).json({
+        success: false,
+        message: "Server configuration error",
+      });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: String(req.user.id) },
+      select: {
+        id: true,
+        userName: true,
+        email: true,
+        role: true,
+        organisationId: true,
+        tokenVersion: true,
+        mustChangePassword: true,
+        isRevoked: true,
+      },
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    if (user.isRevoked) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_REVOKED",
+        message: "Access to this account has been revoked",
+      });
+    }
+
+    if (!user.mustChangePassword) {
+      return res.status(409).json({
+        success: false,
+        message: "A mandatory password change is not required",
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    // Invalidate old sessions and update the password.
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: hashedPassword,
+        mustChangePassword: false,
+        tokenVersion: { increment: 1 },
+        fcmToken: null,
+      },
+      select: {
+        id: true,
+        userName: true,
+        email: true,
+        role: true,
+        organisationId: true,
+        tokenVersion: true,
+        mustChangePassword: true,
+        isRevoked: true,
+      },
+    });
+
+    if (updatedUser.isRevoked) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_REVOKED",
+        message: "Access to this account has been revoked",
+      });
+    }
+
+    // Generate a new JWT using the updated tokenVersion.
+    const token = jwt.sign(
+      {
+        id: updatedUser.id,
+        role: updatedUser.role,
+        organisation: updatedUser.organisationId,
+        userName: updatedUser.userName,
+        email: updatedUser.email,
+        tokenVersion: updatedUser.tokenVersion,
+      },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "1d",
+      },
+    );
+
+    res.cookie("token", token, COOKIE_OPTIONS);
+
+    return res.status(200).json({
+      success: true,
+      requireLogin: false,
+      token,
+      message: "Password changed successfully",
+    });
+  } catch (error) {
+    console.error("COMPLETE INITIAL PASSWORD CHANGE ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to change password",
     });
   }
 }
@@ -945,6 +1097,7 @@ async function updatePassword(req, res) {
       },
       data: {
         password: hashedPassword,
+        mustChangePassword: false,
         tokenVersion: {
           increment: 1,
         },
@@ -1228,6 +1381,9 @@ async function updateUser(req, res) {
       }
 
       data.password = await bcrypt.hash(password, 10);
+
+      // Force the user to choose a new password after an admin reset.
+      data.mustChangePassword = true;
 
       // Invalidate existing sessions and clear the stored push token.
       data.tokenVersion = {
@@ -1777,6 +1933,7 @@ module.exports = {
   getMe,
   updateProfile,
   updatePassword,
+  completeInitialPasswordChange,
   getUser,
   updateUser,
   saveFcmToken,

@@ -13,6 +13,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
+  Linking,
 } from 'react-native';
 
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -23,6 +24,12 @@ import Config from 'react-native-config';
 import { useTheme } from '../context/ThemeContext';
 
 const API_URL = Config.API_URL;
+
+// Replace this placeholder with your actual Android application ID
+// before publishing the app on Google Play.
+const GOOGLE_PLAY_PACKAGE_ID = 'com.yourcompany.yourapp';
+const GOOGLE_PLAY_REVIEW_URL = `market://details?id=${GOOGLE_PLAY_PACKAGE_ID}&showAllReviews=true`;
+const GOOGLE_PLAY_WEB_URL = `https://play.google.com/store/apps/details?id=${GOOGLE_PLAY_PACKAGE_ID}&showAllReviews=true`;
 
 interface Feedback {
   id: string;
@@ -93,6 +100,33 @@ const ClientFeedbackScreen: React.FC = () => {
   const onRefresh = () => {
     setRefreshing(true);
     fetchFeedbackHistory();
+  };
+
+  // =====================================================
+  // OPEN GOOGLE PLAY STORE REVIEW PAGE
+  // =====================================================
+
+  const openGooglePlayReview = async () => {
+    try {
+      // Android: open the app listing directly in Google Play.
+      if (Platform.OS === 'android') {
+        try {
+          await Linking.openURL(GOOGLE_PLAY_REVIEW_URL);
+          return;
+        } catch {
+          // Fall back to the HTTPS Play Store listing if the market
+          // URL cannot be opened on the device.
+        }
+      }
+
+      await Linking.openURL(GOOGLE_PLAY_WEB_URL);
+    } catch (error) {
+      console.log('GOOGLE PLAY REVIEW LINK ERROR:', error);
+      Alert.alert(
+        'Unable to open Google Play',
+        'Please try again or open the Play Store manually.',
+      );
+    }
   };
 
   // =====================================================
@@ -426,6 +460,39 @@ const ClientFeedbackScreen: React.FC = () => {
             </TouchableOpacity>
           </View>
 
+          {/* GOOGLE PLAY REVIEW */}
+
+          <View style={styles.googleReviewCard}>
+            <View style={styles.googleReviewTop}>
+              <View style={styles.googleReviewIcon}>
+                <Ionicons
+                  name="logo-google-playstore"
+                  size={23}
+                  color="#16A34A"
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.googleReviewTitle}>Enjoying our app?</Text>
+                <Text style={styles.googleReviewSubtitle}>
+                  Share your experience and help others discover us.
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={openGooglePlayReview}
+              style={styles.googleReviewButton}
+            >
+              <Ionicons name="star" size={17} color="#FFFFFF" />
+              <Text style={styles.googleReviewButtonText}>
+                Rate us on Google Play
+              </Text>
+              <Ionicons name="open-outline" size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+
           {/* FEEDBACK HISTORY */}
 
           <View style={styles.historySection}>
@@ -666,6 +733,63 @@ const createStyles = (theme: any) =>
     submitText: {
       color: '#FFFFFF',
       fontSize: 13,
+      fontWeight: '800',
+    },
+
+    // GOOGLE PLAY REVIEW
+
+    googleReviewCard: {
+      backgroundColor: theme.white,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: 18,
+      padding: 16,
+      marginTop: 16,
+    },
+
+    googleReviewTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+
+    googleReviewIcon: {
+      width: 45,
+      height: 45,
+      borderRadius: 14,
+      backgroundColor: '#16A34A' + '16',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    googleReviewTitle: {
+      color: theme.text,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+
+    googleReviewSubtitle: {
+      color: theme.muted,
+      fontSize: 11,
+      lineHeight: 17,
+      marginTop: 4,
+    },
+
+    googleReviewButton: {
+      minHeight: 47,
+      backgroundColor: '#168A45',
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 9,
+      marginTop: 15,
+      paddingHorizontal: 12,
+    },
+
+    googleReviewButtonText: {
+      color: '#FFFFFF',
+      fontSize: 12,
       fontWeight: '800',
     },
 

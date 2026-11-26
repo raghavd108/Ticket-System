@@ -114,6 +114,7 @@ const ClientPage = () => {
   const [password, setPassword] = useState('');
   const [designation, setDesignation] = useState('');
   const [documentTitle, setDocumentTitle] = useState('');
+  const [documentRemark, setDocumentRemark] = useState('');
   const [activeFilter, setActiveFilter] = useState<
     'all' | 'client' | 'employee' | 'revoked'
   >('all');
@@ -868,6 +869,7 @@ const ClientPage = () => {
     }
 
     setDocumentTitle('');
+    setDocumentRemark('');
     setDocumentFiles([]);
     setShowUploadModal(true);
   };
@@ -880,6 +882,7 @@ const ClientPage = () => {
 
     setShowUploadModal(false);
     setDocumentTitle('');
+    setDocumentRemark('');
     setDocumentFiles([]);
   };
 
@@ -969,6 +972,7 @@ const ClientPage = () => {
       // Selected employee's ID is sent automatically.
       formData.append('employeeId', employeeId);
       formData.append('title', documentTitle.trim());
+      formData.append('remark', documentRemark.trim());
 
       documentFiles.forEach((file, index) => {
         formData.append('files', {
@@ -995,6 +999,7 @@ const ClientPage = () => {
 
       setShowUploadModal(false);
       setDocumentTitle('');
+      setDocumentRemark('');
       setDocumentFiles([]);
     } catch (error: any) {
       console.log(
@@ -3940,19 +3945,6 @@ const ClientPage = () => {
                     selectedClient?.userName ||
                     copy.unknownEmployee}
                 </Text>
-
-                <Text
-                  style={{
-                    fontSize: 12,
-                    color: theme.muted,
-                    marginTop: 4,
-                  }}
-                >
-                  ID:{' '}
-                  {selectedClient?._id ||
-                    selectedClient?.id ||
-                    copy.unavailable}
-                </Text>
               </View>
 
               <Text style={[styles.fieldLabel, { color: theme.text }]}>
@@ -3972,6 +3964,33 @@ const ClientPage = () => {
                     borderColor: theme.border,
                     color: theme.ink,
                     borderWidth: 1,
+                  },
+                ]}
+              />
+
+              <Text style={[styles.fieldLabel, { color: theme.text }]}>
+                Remark (Optional)
+              </Text>
+
+              <TextInput
+                value={documentRemark}
+                onChangeText={setDocumentRemark}
+                placeholder="Add instructions or a remark for the employee"
+                placeholderTextColor={theme.muted}
+                editable={!uploadingDocuments}
+                multiline
+                textAlignVertical="top"
+                maxLength={2000}
+                style={[
+                  styles.titleInput,
+                  {
+                    backgroundColor: theme.background,
+                    borderColor: theme.border,
+                    color: theme.ink,
+                    borderWidth: 1,
+                    minHeight: 100,
+                    paddingTop: 12,
+                    textAlignVertical: 'top',
                   },
                 ]}
               />

@@ -12,6 +12,7 @@ interface Theme {
   primaryDark: string;
   primarySoft: string;
   softPrimary: string;
+  accent: string;
 
   blue: string;
   blueSoft: string;
@@ -48,121 +49,143 @@ interface ThemeContextType {
   toggleTheme: () => void;
 }
 
+// ==========================================
+// LIGHT THEME
+// ==========================================
+
 const lightTheme: Theme = {
   // Main background
-  background: '#F7F6F2',
+  background: '#F4F7FC',
 
   // Cards and surfaces
   white: '#FFFFFF',
   everWhite: '#FFFFFF',
 
   // Text
-  ink: '#242720',
-  text: '#242720',
-  muted: '#777D72',
-  light: '#A7ADA4',
+  ink: '#14213D',
+  text: '#14213D',
+  muted: '#5B6B85',
+  light: '#8593A8',
 
-  // Primary brand — warm earthy brown
-  primary: '#A47745',
-  primaryDark: '#805A32',
-  primarySoft: '#F5EDE2',
-  softPrimary: '#F5EDE2',
+  // Brand - SPIC Navy Blue
+  primary: '#0B3B8C',
+  primaryDark: '#072A66',
+  primarySoft: '#E6EEFA',
+  softPrimary: '#E6EEFA',
+
+  // Brand accent - SPIC Orange
+  accent: '#F7931E',
 
   // Supporting colours
-  blue: '#4FA3D1',
-  blueSoft: '#E8F4FA',
+  blue: '#1B65C7',
+  blueSoft: '#E7F0FC',
 
   // Coral
-  coral: '#C34D4D',
-  coralSoft: '#FCECEC',
+  coral: '#C0392B',
+  coralSoft: '#FCEAE8',
 
-  // Warning orange
-  orange: '#A66C13',
-  orangeSoft: '#FFF3D9',
+  // Orange text-safe colours
+  orange: '#B45309',
+  orangeSoft: '#FEF1E2',
 
   // Success green
-  green: '#238653',
-  greenSoft: '#E7F5EC',
+  green: '#1E7B4C',
+  greenSoft: '#E5F4EC',
 
   // Status colours
-  success: '#238653',
-  successSoft: '#E7F5EC',
+  success: '#1E7B4C',
+  successSoft: '#E5F4EC',
 
-  danger: '#C34D4D',
-  dangerSoft: '#FCECEC',
+  danger: '#C0392B',
+  dangerSoft: '#FCEAE8',
 
-  warning: '#A66C13',
-  warningSoft: '#FFF3D9',
+  warning: '#8A5A00',
+  warningSoft: '#FFF6D6',
 
   // Inputs
   input: '#FFFFFF',
 
   // Borders and dividers
-  border: '#E6E5DD',
-  divider: '#ECEBE5',
+  border: '#DCE3EE',
+  divider: '#E9EEF5',
 
   // Dark surface
-  dark: '#242720',
+  dark: '#0A1630',
 };
+
+// ==========================================
+// DARK THEME
+// ==========================================
 
 const darkTheme: Theme = {
   // Main background
-  background: '#151715',
+  background: '#0A1220',
 
   // Cards and surfaces
-  white: '#202320',
+  white: '#131D30',
   everWhite: '#FFFFFF',
 
   // Text
-  ink: '#F4F4EF',
-  text: '#F4F4EF',
-  muted: '#A7ADA4',
-  light: '#777D72',
+  ink: '#EEF2F8',
+  text: '#EEF2F8',
+  muted: '#9AA8BF',
+  light: '#7A8AA3',
 
-  // Primary brand — warm earthy brown
-  primary: '#A47745',
-  primaryDark: '#C29460',
-  primarySoft: '#3A3025',
-  softPrimary: '#3A3025',
+  // Brand - Lighter SPIC Blue for dark mode
+  primary: '#3B7BE8',
+  primaryDark: '#9CC3FF',
+  primarySoft: '#18305A',
+  softPrimary: '#18305A',
+
+  // Brand accent - SPIC Orange
+  accent: '#F7931E',
 
   // Supporting colours
-  blue: '#62B5E5',
-  blueSoft: '#1C3445',
+  blue: '#5BB4F0',
+  blueSoft: '#102E44',
 
   // Coral
-  coral: '#F07870',
-  coralSoft: '#3D2525',
+  coral: '#FF7A6E',
+  coralSoft: '#3A1F24',
 
-  // Warning orange
-  orange: '#FFB74D',
-  orangeSoft: '#3D3320',
+  // Orange text-safe colours
+  orange: '#FFA94D',
+  orangeSoft: '#3A2A17',
 
   // Success green
-  green: '#43B98D',
-  greenSoft: '#1D3829',
+  green: '#5CC98F',
+  greenSoft: '#143326',
 
   // Status colours
-  success: '#238653',
-  successSoft: '#1D3829',
+  success: '#5CC98F',
+  successSoft: '#143326',
 
-  danger: '#C34D4D',
-  dangerSoft: '#3D2525',
+  danger: '#FF7A6E',
+  dangerSoft: '#3A1F24',
 
-  warning: '#A66C13',
-  warningSoft: '#3D3320',
+  warning: '#F5C451',
+  warningSoft: '#3A3016',
 
   // Inputs
-  input: '#202320',
+  input: '#0F1A2B',
 
   // Borders and dividers
-  border: '#3A4039',
-  divider: '#2B302A',
+  border: '#26344D',
+  divider: '#1C283D',
 
   // Dark surface
-  dark: '#0D100D',
+  dark: '#050A14',
 };
 
+// ==========================================
+// THEME CONTEXT
+// ==========================================
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+
+// ==========================================
+// THEME PROVIDER
+// ==========================================
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -185,6 +208,10 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     </ThemeContext.Provider>
   );
 };
+
+// ==========================================
+// CUSTOM THEME HOOK
+// ==========================================
 
 export const useTheme = (): ThemeContextType => {
   const context = useContext(ThemeContext);

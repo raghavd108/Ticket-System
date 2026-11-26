@@ -142,6 +142,9 @@ async function authenticate(req, res) {
       isRevoked: true,
       isSuperAdmin: true,
 
+      // Mandatory password-change status
+      mustChangePassword: true,
+
       designationRef: {
         select: {
           canViewAllTickets: true,
@@ -217,6 +220,9 @@ async function authenticate(req, res) {
 
     tokenVersion: user.tokenVersion,
 
+    // Mandatory password-change status
+    mustChangePassword: user.mustChangePassword === true,
+
     // Current database permissions
     permissions,
   };
@@ -241,6 +247,42 @@ async function verifyToken(req, res, next) {
 
     return res.status(500).json({
       message: "Unable to verify session",
+    });
+  }
+}
+
+// =====================================================
+// VERIFY MANDATORY PASSWORD CHANGE
+//
+// Users with mustChangePassword = true can only:
+// 1. Complete their mandatory password change.
+// 2. Logout.
+//
+// Add this middleware after verifyToken on all
+// normal protected routes.
+//
+// Do NOT add it to:
+// - /complete-initial-password
+// - /logout
+// =====================================================
+
+async function verifyPasswordChangeComplete(req, res, next) {
+  try {
+    if (req.user?.mustChangePassword === true) {
+      return res.status(403).json({
+        success: false,
+        code: "PASSWORD_CHANGE_REQUIRED",
+        mustChangePassword: true,
+        message: "Please change your password before continuing.",
+      });
+    }
+
+    return next();
+  } catch (error) {
+    console.error("PASSWORD STATUS ERROR:", error);
+
+    return res.status(500).json({
+      message: "Unable to verify password status",
     });
   }
 }
@@ -440,6 +482,7 @@ async function verifyEmployeeNotificationAccess(req, res, next) {
 
 module.exports = {
   verifyToken,
+  verifyPasswordChangeComplete,
   verifyAdmin,
   verifyManagementAccess,
   verifyOrganisationAccess,

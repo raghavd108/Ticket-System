@@ -68,7 +68,7 @@ const employeeSelect = {
 
 async function DocumentUpload(req, res) {
   try {
-    const { employeeId, title } = req.body;
+    const { employeeId, title, remark } = req.body;
 
     if (req.user.role !== "admin") {
       return res.status(403).json({
@@ -79,6 +79,21 @@ async function DocumentUpload(req, res) {
     if (!employeeId || typeof title !== "string" || !title.trim()) {
       return res.status(400).json({
         message: "Employee ID and title are required",
+      });
+    }
+
+    // Validate remark.
+    if (remark !== undefined && remark !== null && typeof remark !== "string") {
+      return res.status(400).json({
+        message: "Remark must be a valid text",
+      });
+    }
+
+    const trimmedRemark = typeof remark === "string" ? remark.trim() : "";
+
+    if (trimmedRemark.length > 2000) {
+      return res.status(400).json({
+        message: "Remark cannot exceed 2000 characters",
       });
     }
 
@@ -141,6 +156,8 @@ async function DocumentUpload(req, res) {
       data: {
         employeeId: employee.id,
         title: title.trim(),
+        remark: trimmedRemark || null,
+
         files: {
           create: uploadedFiles,
         },

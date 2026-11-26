@@ -164,31 +164,34 @@ const getApiErrorMessage = (error: unknown, fallback: string): string => {
 };
 
 const LeaveRequest = ({ employeeId, initialLeaveId }: LeaveRequestProps) => {
-  const { theme, isDarkMode } = useTheme();
+  const { theme } = useTheme();
 
+  // All leave-screen colours come from the shared ThemeContext.
+  // This keeps the screen consistent with the rest of the application
+  // and automatically supports both light and dark modes.
   const colors = useMemo<LeaveColors>(
     () => ({
-      background: theme.background || (isDarkMode ? '#151715' : '#F7F6F2'),
-      card: theme.white || (isDarkMode ? '#202320' : '#FFFFFF'),
-      text: theme.text || (isDarkMode ? '#F4F4EF' : '#242720'),
-      muted: isDarkMode ? '#A7ADA4' : '#777D72',
-      border: theme.border || (isDarkMode ? '#3A4039' : '#E6E5DD'),
+      background: theme.background,
+      card: theme.white,
+      text: theme.text,
+      muted: theme.muted,
+      border: theme.border,
 
-      primary: '#A47745',
-      softPrimary: isDarkMode ? '#3A3025' : '#F5EDE2',
+      primary: theme.primary,
+      softPrimary: theme.primarySoft,
 
-      success: '#238653',
-      successSoft: isDarkMode ? '#1D3829' : '#E7F5EC',
+      success: theme.success,
+      successSoft: theme.successSoft,
 
-      danger: '#C34D4D',
-      dangerSoft: isDarkMode ? '#3D2525' : '#FCECEC',
+      danger: theme.danger,
+      dangerSoft: theme.dangerSoft,
 
-      warning: '#A66C13',
-      warningSoft: isDarkMode ? '#3D3320' : '#FFF3D9',
+      warning: theme.warning,
+      warningSoft: theme.warningSoft,
 
-      input: isDarkMode ? '#202320' : '#FFFFFF',
+      input: theme.input,
     }),
-    [theme, isDarkMode],
+    [theme],
   );
 
   const styles = useMemo(() => createStyles(colors), [colors]);

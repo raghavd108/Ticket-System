@@ -2,24 +2,72 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
+
 import { setupFCM, listenForTokenRefresh } from '../services/fcmService';
+
 import { Config } from 'react-native-config';
+
 const API_URL = Config.API_URL;
+
+// =====================================================
+// AUTH CONTEXT TYPE
+// =====================================================
 
 type AuthContextType = {
   isAuthenticated: boolean;
+  mustChangePassword: boolean;
   loading: boolean;
   login: (token: string) => Promise<void>;
   logout: () => Promise<void>;
+  completePasswordChange: (newToken: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// =====================================================
+// AUTH PROVIDER
+// =====================================================
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Validate the saved session against the backend on app startup.
+  // =====================================================
+  // GET AUTHENTICATED USER
+  // =====================================================
+
+  const getAuthenticatedUser = async (token: string) => {
+    const response = await axios.get(`${API_URL}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    return (
+      response.data?.user ??
+      response.data?.data?.user ??
+      response.data?.data ??
+      response.data
+    );
+  };
+
+  // =====================================================
+  // CLEAR LOCAL SESSION
+  // =====================================================
+
+  const clearLocalSession = async () => {
+    await AsyncStorage.removeItem('token');
+    await AsyncStorage.removeItem('user');
+
+    setIsAuthenticated(false);
+    setMustChangePassword(false);
+  };
+
+  // =====================================================
+  // VALIDATE SAVED SESSION ON APP STARTUP
+  // =====================================================
+
   useEffect(() => {
     let mounted = true;
 
@@ -30,26 +78,32 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (!token) {
           if (mounted) {
             setIsAuthenticated(false);
+            setMustChangePassword(false);
           }
+
           return;
         }
 
-        await axios.get(`${API_URL}/api/auth/me`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const user = await getAuthenticatedUser(token);
+
+        // Save the latest user information.
+        await AsyncStorage.setItem('user', JSON.stringify(user));
 
         if (mounted) {
           setIsAuthenticated(true);
+
+          setMustChangePassword(user?.mustChangePassword === true);
         }
       } catch (error) {
-        // The session is invalid, expired, revoked, or its user was deleted.
+        // The session is invalid, expired, revoked,
+        // or its user was deleted.
+
         await AsyncStorage.removeItem('token');
         await AsyncStorage.removeItem('user');
 
         if (mounted) {
           setIsAuthenticated(false);
+          setMustChangePassword(false);
         }
       } finally {
         if (mounted) {
@@ -58,49 +112,59 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     };
 
-    checkAuth();
+    void checkAuth();
 
     return () => {
       mounted = false;
     };
   }, []);
 
-  // Called after a successful login.
+  // =====================================================
+  // LOGIN
+  // =====================================================
+
   const login = async (token: string) => {
     // Verify the token with the backend before saving it.
-    await axios.get(`${API_URL}/api/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    const user = await getAuthenticatedUser(token);
 
     await AsyncStorage.setItem('token', token);
+    await AsyncStorage.setItem('user', JSON.stringify(user));
+
+    setMustChangePassword(user?.mustChangePassword === true);
+
     setIsAuthenticated(true);
   };
 
-  // Register FCM for the currently authenticated user and keep the
-  // backend updated when Firebase rotates the device token.
+  // =====================================================
+  // FCM REGISTRATION
+  //
+  // Register FCM only when the user is authenticated
+  // and has completed the mandatory password change.
+  // =====================================================
+
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || mustChangePassword) {
       return;
     }
 
     void setupFCM();
 
     return listenForTokenRefresh();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, mustChangePassword]);
 
-  const clearLocalSession = async () => {
-    await AsyncStorage.removeItem('token');
-    await AsyncStorage.removeItem('user');
-    setIsAuthenticated(false);
-  };
+  // =====================================================
+  // AXIOS RESPONSE INTERCEPTOR
+  //
+  // 401: Invalid, expired, revoked or changed session.
+  //
+  // 403 PASSWORD_CHANGE_REQUIRED:
+  // User must complete the mandatory password change.
+  // =====================================================
 
-  // A 401 from any API call means the session was logged out elsewhere,
-  // the password changed, the account was revoked or the token expired.
   useEffect(() => {
     const interceptor = axios.interceptors.response.use(
       response => response,
+
       async error => {
         const url: string = error?.config?.url ?? '';
 
@@ -112,6 +176,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           await clearLocalSession();
         }
 
+        if (
+          error?.response?.status === 403 &&
+          error?.response?.data?.code === 'PASSWORD_CHANGE_REQUIRED'
+        ) {
+          setMustChangePassword(true);
+        }
+
         return Promise.reject(error);
       },
     );
@@ -121,9 +192,49 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     };
   }, []);
 
-  // Revoke the server session and clear the backend FCM token. The local
-  // session is always cleared, even if the server cannot be reached, so a
-  // user is never stuck signed in on a shared device.
+  // =====================================================
+  // COMPLETE INITIAL PASSWORD CHANGE
+  //
+  // The backend must return a replacement JWT because
+  // the old token is invalidated after the password change.
+  //
+  // Validate the replacement token, save the updated user,
+  // and keep the user authenticated.
+  // =====================================================
+
+  const completePasswordChange = async (newToken: string) => {
+    if (!newToken || typeof newToken !== 'string') {
+      throw new Error(
+        'A valid replacement authentication token was not provided.',
+      );
+    }
+
+    // Verify the replacement token and fetch updated user details.
+    const user = await getAuthenticatedUser(newToken);
+
+    // Do not unlock the application if the backend still
+    // reports that a password change is required.
+    if (user?.mustChangePassword === true) {
+      throw new Error('Password change has not been completed on the server.');
+    }
+
+    // Save the replacement token and updated user.
+    await AsyncStorage.setItem('token', newToken);
+    await AsyncStorage.setItem('user', JSON.stringify(user));
+
+    // Keep the user logged in and unlock the application.
+    setMustChangePassword(false);
+    setIsAuthenticated(true);
+  };
+
+  // =====================================================
+  // LOGOUT
+  //
+  // Revoke the server session and clear the backend
+  // FCM token. The local session is always cleared,
+  // even if the server cannot be reached.
+  // =====================================================
+
   const logout = async () => {
     const token = await AsyncStorage.getItem('token');
 
@@ -147,19 +258,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
+  // =====================================================
+  // AUTH CONTEXT PROVIDER
+  // =====================================================
+
   return (
     <AuthContext.Provider
       value={{
         isAuthenticated,
+        mustChangePassword,
         loading,
         login,
         logout,
+        completePasswordChange,
       }}
     >
       {children}
     </AuthContext.Provider>
   );
 };
+
+// =====================================================
+// USE AUTH
+// =====================================================
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
