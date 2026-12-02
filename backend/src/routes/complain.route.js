@@ -23,6 +23,7 @@ const upload = multer({
 
 // =====================================================
 // GET TICKET STATUSES
+// GET /statuses
 // =====================================================
 
 Router.get(
@@ -33,6 +34,7 @@ Router.get(
 
 // =====================================================
 // CREATE TICKET
+// POST /postcomplain
 // =====================================================
 
 Router.post(
@@ -45,6 +47,7 @@ Router.post(
 
 // =====================================================
 // GET ALL ACCESSIBLE TICKETS
+// GET /getcomplain
 // =====================================================
 
 Router.get(
@@ -54,7 +57,8 @@ Router.get(
 );
 
 // =====================================================
-// UPDATE TICKET STATUS
+// UPDATE TICKET STATUS / ADD REMARK
+// PATCH /update-status/:id
 // =====================================================
 
 Router.patch(
@@ -64,7 +68,41 @@ Router.patch(
 );
 
 // =====================================================
+// DEVELOPER WORK REPORTS
+// =====================================================
+
+// GET /reports/developers
+// Fetch active Developer employees.
+
+Router.get(
+  "/reports/developers",
+  authMiddleware.verifyToken,
+  complainController.getReportDevelopers,
+);
+
+// GET /reports/developer-work?employeeId=&from=&to=
+// Generate a developer's work report for a date range.
+
+Router.get(
+  "/reports/developer-work",
+  authMiddleware.verifyToken,
+  complainController.getDeveloperWorkReport,
+);
+
+// =====================================================
+// GET TICKET ACTIVITY HISTORY
+// GET /:id/activity
+// =====================================================
+
+Router.get(
+  "/:id/activity",
+  authMiddleware.verifyToken,
+  complainController.getTicketActivity,
+);
+
+// =====================================================
 // SEARCH TICKETS
+// GET /search
 // =====================================================
 
 Router.get(
@@ -75,6 +113,7 @@ Router.get(
 
 // =====================================================
 // GET ASSIGNABLE EMPLOYEES
+// GET /:id/assignable-employees
 // =====================================================
 
 Router.get(
@@ -85,6 +124,7 @@ Router.get(
 
 // =====================================================
 // ASSIGN TICKET
+// PATCH /:id/assign
 // =====================================================
 
 Router.patch(

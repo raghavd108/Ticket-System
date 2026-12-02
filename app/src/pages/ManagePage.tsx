@@ -27,6 +27,7 @@ import CompanyCalendarScreen from '../components/CompanyCalander';
 import OfferPage from '../components/OfferPage';
 import SendNotificationModal from '../components/SendNotificationModal';
 import OrganisationManagement from '../components/OrganisationManagement';
+import DeveloperWorkReport from '../components/DeveloperWorkReport';
 
 const API_URL = Config.API_URL;
 
@@ -38,6 +39,7 @@ type ModalType =
   | 'calendar'
   | 'offers'
   | 'feedback'
+  | 'report'
   | null;
 
 interface CurrentUser {
@@ -143,6 +145,13 @@ const manageItems: ManageItem[] = [
     icon: 'layers-outline',
     permission: 'canManageUsers',
     modal: 'organisation',
+  },
+  {
+    title: 'Developer Work Reports',
+    subtitle: 'Review work updates recorded in ticket remarks',
+    icon: 'document-text-outline',
+    permission: 'canManageUsers',
+    modal: 'report',
   },
 ];
 
@@ -546,6 +555,69 @@ const ManagePage: React.FC<ManagePageProps> = ({ route }) => {
         currentUser={user}
         onClose={closeModal}
       />
+
+      {/* =====================================
+          DEVELOPER WORK REPORT
+      ===================================== */}
+
+      <Modal
+        visible={activeModal === 'report'}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={closeModal}
+      >
+        <View style={styles.drawerOverlay}>
+          <SafeAreaView
+            style={[
+              styles.drawer,
+              styles.reportDrawer,
+              { backgroundColor: theme.background },
+            ]}
+          >
+            {/* REPORT MODAL HEADER */}
+            <View
+              style={[
+                styles.reportModalHeader,
+                { borderBottomColor: theme.border },
+              ]}
+            >
+              <View style={styles.reportModalHeaderText}>
+                <Text
+                  style={[styles.reportModalTitle, { color: theme.text }]}
+                  numberOfLines={2}
+                >
+                  Developer Work Reports
+                </Text>
+
+                <Text
+                  style={[styles.reportModalSubtitle, { color: theme.muted }]}
+                >
+                  Review work recorded through ticket remarks
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={closeModal}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Close developer work reports"
+                style={[
+                  styles.reportModalClose,
+                  { backgroundColor: theme.primarySoft },
+                ]}
+              >
+                <Ionicons name="close" size={23} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+
+            {/* SCROLLABLE REPORT CONTENT */}
+            <View style={styles.reportModalBody}>
+              <DeveloperWorkReport />
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
 
       {/* =====================================
           DESIGNATION CREATION / MANAGEMENT
@@ -1391,6 +1463,63 @@ const createStyles = (theme: any) =>
       borderTopRightRadius: 25,
       padding: 20,
       overflow: 'hidden',
+    },
+
+    // Developer report drawer has its own padded header and a
+    // separately scrollable body to prevent the title being clipped.
+    reportDrawer: {
+      height: '94%',
+      maxHeight: '94%',
+      minHeight: '75%',
+      padding: 0,
+      paddingTop: Platform.OS === 'android' ? 8 : 0,
+      flexShrink: 1,
+    },
+
+    reportModalHeader: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      paddingTop: 16,
+      paddingBottom: 14,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexShrink: 0,
+    },
+
+    reportModalHeaderText: {
+      flex: 1,
+      minWidth: 0,
+      paddingRight: 12,
+    },
+
+    reportModalTitle: {
+      fontSize: 19,
+      lineHeight: 25,
+      fontWeight: '800',
+      flexShrink: 1,
+    },
+
+    reportModalSubtitle: {
+      fontSize: 11,
+      lineHeight: 17,
+      marginTop: 4,
+    },
+
+    reportModalClose: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+
+    reportModalBody: {
+      flex: 1,
+      minHeight: 0,
+      width: '100%',
     },
 
     // Larger designation drawer: leaves enough room for the picker

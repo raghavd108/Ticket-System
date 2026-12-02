@@ -581,6 +581,16 @@ async function complain(req, res) {
         images: {
           create: uploadedImages,
         },
+
+        // Keep ticket creation in the activity timeline.
+        activityLogs: {
+          create: {
+            actorId: userId,
+            previousStatus: null,
+            newStatus: pendingStatus.code,
+            remark: "Ticket created",
+          },
+        },
       },
       include: complaintInclude,
     });
@@ -709,33 +719,81 @@ async function getComplain(req, res) {
 }
 
 // =====================================================
-// UPDATE COMPLAINT STATUS
+// UPDATE COMPLAINT STATUS / ADD REMARK
 // PATCH /complain/update-status/:id
-// { statusId } or { status: code }
+//
+// Supported request bodies:
+//
+// Status only:
+// { "status": "in-progress" }
+//
+// Remark only:
+// { "remark": "Started investigating the issue." }
+//
+// Both:
+// {
+//   "status": "in-progress",
+//   "remark": "Started investigating the issue."
+// }
+//
+// Also supports the older statusId request format.
 // =====================================================
 
 async function updateComplaintStatus(req, res) {
   try {
     const { id } = req.params;
     const actorId = getUserId(req.user);
+    const body = req.body || {};
 
     if (!actorId) {
       return res.status(401).json({
-        message: "Authentication is required to update ticket status",
+        message: "Authentication is required to update ticket",
       });
     }
 
-    const status = await findStatus(req.body || {});
+    const hasStatusId =
+      Object.prototype.hasOwnProperty.call(body, "statusId") &&
+      body.statusId !== undefined &&
+      body.statusId !== null &&
+      body.statusId !== "";
 
-    if (!status) {
+    const hasStatus =
+      Object.prototype.hasOwnProperty.call(body, "status") &&
+      body.status !== undefined &&
+      body.status !== null &&
+      body.status !== "";
+
+    const hasStatusUpdate = hasStatusId || hasStatus;
+
+    if (
+      Object.prototype.hasOwnProperty.call(body, "remark") &&
+      body.remark !== undefined &&
+      body.remark !== null &&
+      typeof body.remark !== "string"
+    ) {
+      return res.status(400).json({
+        message: "Remark must be a text value",
+      });
+    }
+
+    const remark = typeof body.remark === "string" ? body.remark.trim() : "";
+
+    if (!hasStatusUpdate && !remark) {
+      return res.status(400).json({
+        message: "Provide a new status, a remark, or both",
+      });
+    }
+
+    const nextStatus = hasStatusUpdate ? await findStatus(body) : null;
+
+    if (hasStatusUpdate && !nextStatus) {
       return res.status(400).json({
         message: "Invalid complaint status",
       });
     }
 
-    // Fetch the ticket first, then apply the narrower status-change rule.
-    // This allows Customer Care to change status without granting them
-    // general access to every ticket elsewhere in the application.
+    // Customer Care can update tickets without receiving general
+    // permission to list every ticket in the application.
     const complaint = await prisma.complaint.findUnique({
       where: { id },
       include: complaintInclude,
@@ -747,56 +805,163 @@ async function updateComplaintStatus(req, res) {
       });
     }
 
-    const allowedToChangeStatus = await canChangeTicketStatus(
-      req.user,
-      complaint,
-    );
+    const allowedToUpdate = await canChangeTicketStatus(req.user, complaint);
 
-    if (!allowedToChangeStatus) {
+    if (!allowedToUpdate) {
       return res.status(403).json({
         message:
-          "Only the assigned employee, CEO, CTO, Customer Care, Admin or SuperAdmin can update ticket status",
+          "Only the assigned employee, CEO, CTO, Customer Care, Admin or SuperAdmin can update this ticket",
       });
     }
 
-    if (complaint.statusId === status.id) {
-      return res.status(200).json({
-        message: "Status is already up to date",
-        complaint: await formatComplaint(complaint),
+    const statusChanged =
+      Boolean(nextStatus) && complaint.statusId !== nextStatus.id;
+
+    // A repeated status with no remark is not a meaningful update.
+    if (!statusChanged && !remark) {
+      return res.status(400).json({
+        message:
+          "The status is already up to date. Add a remark to log an update.",
       });
     }
 
-    const updatedComplaint = await prisma.complaint.update({
-      where: {
-        id,
-      },
+    const updatedComplaint = await prisma.$transaction(async (tx) => {
+      if (statusChanged) {
+        await tx.complaint.update({
+          where: { id },
+          data: { statusId: nextStatus.id },
+        });
+      }
 
-      data: {
-        statusId: status.id,
-      },
+      // Every update gets its own row. Status snapshot fields are null
+      // for a remark-only update.
+      await tx.ticketActivityLog.create({
+        data: {
+          complaintId: id,
+          actorId,
+          previousStatus: statusChanged
+            ? (complaint.status?.code ?? null)
+            : null,
+          newStatus: statusChanged ? nextStatus.code : null,
+          remark: remark || null,
+        },
+      });
 
-      include: complaintInclude,
+      return tx.complaint.findUnique({
+        where: { id },
+        include: complaintInclude,
+      });
     });
 
-    try {
-      await notifyStatusChange({
-        complaint: updatedComplaint,
-        statusName: status.name,
-        actorId,
-      });
-    } catch (notificationError) {
-      console.error("Status notification error:", notificationError.message);
+    // Preserve existing notification behavior: notify only on a real
+    // status change, not on remark-only activity.
+    if (statusChanged) {
+      try {
+        await notifyStatusChange({
+          complaint: updatedComplaint,
+          statusName: nextStatus.name,
+          actorId,
+        });
+      } catch (notificationError) {
+        console.error("Status notification error:", notificationError.message);
+      }
     }
 
     return res.status(200).json({
-      message: "Status updated successfully",
+      message: statusChanged
+        ? "Ticket updated successfully"
+        : "Ticket remark added successfully",
       complaint: await formatComplaint(updatedComplaint),
     });
   } catch (error) {
-    console.error("Status update error:", error);
+    console.error("Ticket update error:", error);
 
     return res.status(500).json({
-      message: "Server error while updating complaint status",
+      message: "Server error while updating ticket",
+    });
+  }
+}
+
+// =====================================================
+// GET TICKET ACTIVITY HISTORY
+// GET /complain/:id/activity
+// =====================================================
+
+async function getTicketActivity(req, res) {
+  try {
+    const { id } = req.params;
+    const actorId = getUserId(req.user);
+
+    if (!actorId) {
+      return res.status(401).json({
+        message: "Authentication is required to view ticket history",
+      });
+    }
+
+    const complaint = await prisma.complaint.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        assignedEmployeeId: true,
+      },
+    });
+
+    if (!complaint) {
+      return res.status(404).json({
+        message: "Complaint not found",
+      });
+    }
+
+    // Standard visibility applies. Customer Care also retains access
+    // to history for tickets they are permitted to update.
+    let hasAccess = Boolean(await findAccessibleComplaint(req.user, id));
+
+    if (!hasAccess) {
+      hasAccess = await canChangeTicketStatus(req.user, complaint);
+    }
+
+    if (!hasAccess) {
+      return res.status(403).json({
+        message: "You are not authorized to view this ticket history",
+      });
+    }
+
+    const activityLogs = await prisma.ticketActivityLog.findMany({
+      where: { complaintId: id },
+      include: {
+        actor: {
+          select: {
+            id: true,
+            userName: true,
+            name: true,
+            designation: true,
+            role: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+    });
+
+    return res.status(200).json({
+      message: "Ticket activity fetched successfully",
+      activity: activityLogs.map((log) => ({
+        ...log,
+        _id: log.id,
+        actor: log.actor
+          ? {
+              ...log.actor,
+              _id: log.actor.id,
+            }
+          : null,
+      })),
+    });
+  } catch (error) {
+    console.error("Get ticket activity error:", error);
+
+    return res.status(500).json({
+      message: "Unable to fetch ticket activity",
     });
   }
 }
@@ -962,18 +1127,32 @@ async function assignComplaint(req, res) {
       });
     }
 
-    const updatedComplaint = await prisma.complaint.update({
-      where: {
-        id,
-      },
+    const assignmentRemark = employee
+      ? `Ticket assigned to ${employee.userName || "an employee"}`
+      : "Ticket unassigned";
 
-      data: {
-        assignedEmployeeId: employee ? employee.id : null,
+    const updatedComplaint = await prisma.$transaction(async (tx) => {
+      const updated = await tx.complaint.update({
+        where: { id },
+        data: {
+          assignedEmployeeId: employee ? employee.id : null,
+          ...(nextStatus ? { statusId: nextStatus.id } : {}),
+        },
+        include: complaintInclude,
+      });
 
-        ...(nextStatus ? { statusId: nextStatus.id } : {}),
-      },
+      // Assignment changes are also recorded in the ticket timeline.
+      await tx.ticketActivityLog.create({
+        data: {
+          complaintId: id,
+          actorId,
+          previousStatus: nextStatus ? (complaint.status?.code ?? null) : null,
+          newStatus: nextStatus ? nextStatus.code : null,
+          remark: assignmentRemark,
+        },
+      });
 
-      include: complaintInclude,
+      return updated;
     });
 
     // Send assignment and status notifications.
@@ -1110,6 +1289,303 @@ async function searchComplaint(req, res) {
     });
   }
 }
+// =====================================================
+// DEVELOPER WORK REPORT
+// GET /complain/reports/developers
+// GET /complain/reports/developer-work
+// =====================================================
+
+function canViewDeveloperReports(user) {
+  return (
+    user?.role === "admin" ||
+    user?.isSuperAdmin === true ||
+    Boolean(user?.permissions?.canViewAllTickets) ||
+    Boolean(user?.permissions?.canManageUsers)
+  );
+}
+
+// GET /complain/reports/developers
+// Returns active employees whose designation is Developer.
+async function getReportDevelopers(req, res) {
+  try {
+    if (!canViewDeveloperReports(req.user)) {
+      return res.status(403).json({
+        message: "You are not authorized to view developer reports",
+      });
+    }
+
+    const developers = await prisma.user.findMany({
+      where: {
+        role: "employee",
+        isRevoked: false,
+        OR: [
+          {
+            designationRef: {
+              is: {
+                name: "Developer",
+              },
+            },
+          },
+          {
+            designation: "Developer",
+          },
+        ],
+      },
+      select: {
+        id: true,
+        userName: true,
+        name: true,
+        email: true,
+        designation: true,
+        designationRef: {
+          select: {
+            name: true,
+          },
+        },
+      },
+      orderBy: {
+        userName: "asc",
+      },
+    });
+
+    return res.status(200).json({
+      message: "Developers fetched successfully",
+      developers: developers.map((developer) => ({
+        ...developer,
+        _id: developer.id,
+        designation:
+          developer.designationRef?.name ||
+          developer.designation ||
+          "Developer",
+      })),
+    });
+  } catch (error) {
+    console.error("Get report developers error:", error);
+
+    return res.status(500).json({
+      message: "Unable to fetch developers",
+    });
+  }
+}
+
+// GET /complain/reports/developer-work
+// Query: employeeId, from, to
+// Dates are interpreted as IST calendar dates.
+async function getDeveloperWorkReport(req, res) {
+  try {
+    if (!canViewDeveloperReports(req.user)) {
+      return res.status(403).json({
+        message: "You are not authorized to view developer reports",
+      });
+    }
+
+    const { employeeId, from, to } = req.query;
+
+    if (
+      typeof employeeId !== "string" ||
+      !employeeId.trim() ||
+      !isValidDateString(from) ||
+      !isValidDateString(to)
+    ) {
+      return res.status(400).json({
+        message:
+          "A valid employeeId, from date, and to date are required. Use YYYY-MM-DD for dates.",
+      });
+    }
+
+    if (from > to) {
+      return res.status(400).json({
+        message: "From date cannot be later than to date",
+      });
+    }
+
+    const developer = await prisma.user.findFirst({
+      where: {
+        id: employeeId.trim(),
+        role: "employee",
+        isRevoked: false,
+        OR: [
+          {
+            designationRef: {
+              is: {
+                name: "Developer",
+              },
+            },
+          },
+          {
+            designation: "Developer",
+          },
+        ],
+      },
+      select: {
+        id: true,
+        userName: true,
+        name: true,
+        email: true,
+        designation: true,
+        designationRef: {
+          select: {
+            name: true,
+          },
+        },
+      },
+    });
+
+    if (!developer) {
+      return res.status(404).json({
+        message: "Developer not found",
+      });
+    }
+
+    const startDate = new Date(`${from}T00:00:00.000+05:30`);
+    const endDate = new Date(`${to}T23:59:59.999+05:30`);
+
+    // Fetch only activity entries containing actual remarks.
+    // Each remark is stored as a separate TicketActivityLog row.
+    const activityLogs = await prisma.ticketActivityLog.findMany({
+      where: {
+        actorId: developer.id,
+        createdAt: {
+          gte: startDate,
+          lte: endDate,
+        },
+        remark: {
+          not: null,
+        },
+      },
+      include: {
+        actor: {
+          select: {
+            id: true,
+            userName: true,
+            name: true,
+            designation: true,
+            role: true,
+          },
+        },
+        complaint: {
+          select: {
+            id: true,
+            module: true,
+            problem: true,
+            createdAt: true,
+            assignedEmployeeId: true,
+            status: {
+              select: {
+                code: true,
+                name: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+    });
+
+    // Ignore empty remarks and group the remaining work updates by ticket.
+    const workActivities = activityLogs.filter(
+      (log) => typeof log.remark === "string" && log.remark.trim().length > 0,
+    );
+
+    const ticketMap = new Map();
+
+    for (const log of workActivities) {
+      if (!log.complaint) continue;
+
+      const ticketId = log.complaint.id;
+
+      if (!ticketMap.has(ticketId)) {
+        ticketMap.set(ticketId, {
+          ticketId,
+          _id: ticketId,
+          module: log.complaint.module,
+          problem: log.complaint.problem,
+          ticketCreatedAt: log.complaint.createdAt,
+          currentStatus: log.complaint.status || null,
+          activities: [],
+        });
+      }
+
+      ticketMap.get(ticketId).activities.push({
+        id: log.id,
+        _id: log.id,
+        remark: log.remark.trim(),
+        previousStatus: log.previousStatus,
+        newStatus: log.newStatus,
+        createdAt: log.createdAt,
+        actor: log.actor
+          ? {
+              ...log.actor,
+              _id: log.actor.id,
+            }
+          : null,
+      });
+    }
+
+    const tickets = Array.from(ticketMap.values());
+
+    const totalUpdates = workActivities.filter(
+      (log) => typeof log.remark === "string" && log.remark.trim().length > 0,
+    ).length;
+
+    return res.status(200).json({
+      message: "Developer work report generated successfully",
+
+      developer: {
+        ...developer,
+        _id: developer.id,
+        designation:
+          developer.designationRef?.name ||
+          developer.designation ||
+          "Developer",
+      },
+
+      filters: {
+        from,
+        to,
+      },
+
+      summary: {
+        totalUpdates,
+        totalTickets: tickets.length,
+      },
+
+      tickets,
+
+      // Also return a flat activity list for clients that need
+      // to display or export updates without grouping by ticket.
+      activities: workActivities.map((log) => ({
+        id: log.id,
+        _id: log.id,
+        complaintId: log.complaintId,
+        remark: log.remark.trim(),
+        previousStatus: log.previousStatus,
+        newStatus: log.newStatus,
+        createdAt: log.createdAt,
+        actor: log.actor
+          ? {
+              ...log.actor,
+              _id: log.actor.id,
+            }
+          : null,
+        complaint: log.complaint
+          ? {
+              ...log.complaint,
+              _id: log.complaint.id,
+            }
+          : null,
+      })),
+    });
+  } catch (error) {
+    console.error("Developer work report error:", error);
+
+    return res.status(500).json({
+      message: "Unable to generate developer work report",
+    });
+  }
+}
 
 // =====================================================
 // EXPORT CONTROLLERS
@@ -1120,7 +1596,10 @@ module.exports = {
   complain,
   getComplain,
   updateComplaintStatus,
+  getTicketActivity,
   listAssignableEmployees,
   assignComplaint,
   searchComplaint,
+  getReportDevelopers,
+  getDeveloperWorkReport,
 };

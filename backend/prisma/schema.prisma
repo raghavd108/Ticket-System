@@ -99,7 +99,6 @@ model Organisation {
 // USER
 // =====================================================
 
-
 model User {
   id             String  @id @default(cuid())
   userName       String  @unique
@@ -134,16 +133,20 @@ model User {
   assignedToClients UserAssignment[] @relation("EmployeeAssignments")
 
   complaints         Complaint[]
-  assignedComplaints Complaint[]    @relation("ComplaintAssignedEmployee")
-  documents          Document[]
-  attendance         Attendance[]
-  notifications      Notification[]
-  leaves             Leave[]
+  assignedComplaints Complaint[] @relation("ComplaintAssignedEmployee")
+
+  documents     Document[]
+  attendance    Attendance[]
+  notifications Notification[]
+  leaves        Leave[]
 
   offersCreated Offer[] @relation("OfferCreator")
 
   // Client feedback
   clientFeedback ClientFeedback[]
+
+  // Ticket activity history
+  ticketActivityLogs TicketActivityLog[]
 
   @@index([organisationId])
   @@index([email])
@@ -235,10 +238,43 @@ model Complaint {
   images        ComplaintImage[]
   notifications Notification[]
 
+  // Ticket activity history
+  activityLogs TicketActivityLog[]
+
   @@index([userId])
   @@index([organisationId, statusId])
   @@index([statusId, createdAt])
   @@index([assignedEmployeeId])
+}
+
+// =====================================================
+// TICKET ACTIVITY LOG
+// =====================================================
+
+model TicketActivityLog {
+  id          String @id @default(cuid())
+  complaintId String
+  actorId     String
+
+  // Status before the update
+  previousStatus String? @db.VarChar(50)
+
+  // Status after the update
+  newStatus String? @db.VarChar(50)
+
+  // Work remark or update description
+  remark String? @db.Text
+
+  createdAt DateTime @default(now())
+
+  // Ticket relation
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  // User who performed the update
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([complaintId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 // =====================================================

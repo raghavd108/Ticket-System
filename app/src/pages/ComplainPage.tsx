@@ -25,6 +25,7 @@ import {
   Alert,
   RefreshControl,
   Modal,
+  TextInput,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import axios from 'axios';
@@ -56,6 +57,21 @@ interface User {
     canViewAllTickets: boolean;
     canAssignTickets: boolean;
   };
+}
+
+interface TicketActivity {
+  id: string;
+  previousStatus?: string | null;
+  newStatus?: string | null;
+  remark?: string | null;
+  createdAt: string;
+  actor?: {
+    id?: string;
+    userName?: string;
+    name?: string;
+    designation?: string | null;
+    role?: string;
+  } | null;
 }
 
 interface Complaint {
@@ -169,6 +185,14 @@ const ComplainPage = () => {
   const [activeTicketDropdown, setActiveTicketDropdown] = useState<
     'status' | 'employee' | null
   >(null);
+  const [ticketActivities, setTicketActivities] = useState<TicketActivity[]>(
+    [],
+  );
+  const [loadingActivities, setLoadingActivities] = useState(false);
+  const [activityError, setActivityError] = useState('');
+  const [ticketRemark, setTicketRemark] = useState('');
+  const [pendingStatusCode, setPendingStatusCode] = useState('');
+  const [savingTicketUpdate, setSavingTicketUpdate] = useState(false);
 
   const {
     softwareFilter,
@@ -310,6 +334,7 @@ const ComplainPage = () => {
       );
 
       const updated = response.data?.complaint;
+      await getTicketActivity(selectedComplaint._id);
       if (updated) {
         const normalized = normalizeComplaint(updated);
         setComplaints(prev =>
@@ -447,24 +472,85 @@ const ComplainPage = () => {
     }
   };
 
-  /* 
-     UPDATE STATUS
+  /*
+     TICKET ACTIVITY + UPDATE
    */
 
-  const updateStatus = async (complaintId: string, statusCode: string) => {
+  const getTicketActivity = async (complaintId: string) => {
     try {
+      setLoadingActivities(true);
+      setActivityError('');
       const token = await AsyncStorage.getItem('token');
 
-      // Send the stable status code rather than a numeric ID: the IDs in
-      // the offline fallback list may not match the database.
+      if (!token) {
+        setActivityError(en.common.sessionExpired);
+        return;
+      }
+
+      const response = await axios.get(
+        `${Config.API_URL}/api/complain/${complaintId}/activity`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+
+      const payload = response.data;
+      const rows = Array.isArray(payload)
+        ? payload
+        : payload?.activity ??
+          payload?.activities ??
+          payload?.activityLogs ??
+          payload?.logs ??
+          payload?.data ??
+          [];
+
+      setTicketActivities(Array.isArray(rows) ? rows : []);
+    } catch (error: any) {
+      console.log('GET TICKET ACTIVITY ERROR:', error?.response?.data ?? error);
+      setTicketActivities([]);
+      setActivityError(
+        error?.response?.data?.message || 'Unable to load ticket activity.',
+      );
+    } finally {
+      setLoadingActivities(false);
+    }
+  };
+
+  const updateStatus = async (
+    complaintId: string,
+    statusCode: string,
+    remark: string,
+  ) => {
+    const cleanRemark = remark.trim();
+    const currentStatus = normalizeComplaintStatus(
+      selectedComplaint?.status || '',
+    );
+    const nextStatus = normalizeComplaintStatus(statusCode || currentStatus);
+    const statusChanged = Boolean(nextStatus && nextStatus !== currentStatus);
+
+    if (!statusChanged && !cleanRemark) {
+      Alert.alert(
+        'Nothing to update',
+        'Select a new status or enter a remark.',
+      );
+      return;
+    }
+
+    try {
+      setSavingTicketUpdate(true);
+      const token = await AsyncStorage.getItem('token');
+
+      if (!token) {
+        Alert.alert(en.common.sessionExpired, '');
+        return;
+      }
+
+      const body: { status?: string; remark?: string } = {};
+      if (statusChanged) body.status = nextStatus;
+      if (cleanRemark) body.remark = cleanRemark;
+
       const response = await axios.patch(
         `${Config.API_URL}/api/complain/update-status/${complaintId}`,
-        { status: statusCode },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
+        body,
+        { headers: { Authorization: `Bearer ${token}` } },
       );
 
       const updated = response.data?.complaint
@@ -474,7 +560,9 @@ const ComplainPage = () => {
       const applyUpdate = (complaint: Complaint) =>
         updated
           ? { ...complaint, ...updated }
-          : { ...complaint, status: statusCode };
+          : statusChanged
+          ? { ...complaint, status: nextStatus }
+          : complaint;
 
       setComplaints(prev =>
         prev.map(complaint =>
@@ -486,10 +574,24 @@ const ComplainPage = () => {
         prev && prev._id === complaintId ? applyUpdate(prev) : prev,
       );
 
-      Alert.alert(en.common.updated, en.tickets.statusUpdated);
+      setPendingStatusCode('');
+      setTicketRemark('');
+      await getTicketActivity(complaintId);
+
+      Alert.alert(
+        en.common.updated,
+        statusChanged
+          ? en.tickets.statusUpdated
+          : 'Ticket remark added successfully.',
+      );
     } catch (error: any) {
-      console.log('UPDATE STATUS ERROR:', error?.response?.data ?? error);
-      Alert.alert(en.common.error, en.tickets.statusUpdateError);
+      console.log('UPDATE TICKET ERROR:', error?.response?.data ?? error);
+      Alert.alert(
+        en.common.error,
+        error?.response?.data?.message || en.tickets.statusUpdateError,
+      );
+    } finally {
+      setSavingTicketUpdate(false);
     }
   };
 
@@ -515,6 +617,11 @@ const ComplainPage = () => {
     setSelectedEmployeeId(
       complaint.assignedEmployeeId ?? complaint.assignedEmployee?._id ?? '',
     );
+    setPendingStatusCode(normalizeComplaintStatus(complaint.status));
+    setTicketRemark('');
+    setTicketActivities([]);
+    setActivityError('');
+    getTicketActivity(complaint._id);
 
     if (canAssign) {
       getEmployees(complaint._id);
@@ -2025,6 +2132,174 @@ const ComplainPage = () => {
                     </View>
                   </View>
 
+                  {/* TICKET ACTIVITY HISTORY */}
+                  <View style={styles.premiumSection}>
+                    <View style={styles.premiumSectionHeading}>
+                      <View>
+                        <Text style={styles.premiumSectionTitle}>
+                          Activity history
+                        </Text>
+                        <Text style={styles.premiumSectionHint}>
+                          Every status change, remark and assignment is recorded
+                          here
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => getTicketActivity(selectedComplaint._id)}
+                        activeOpacity={0.75}
+                        style={{ padding: 6 }}
+                        disabled={loadingActivities}
+                      >
+                        <Ionicons
+                          name="refresh-outline"
+                          size={20}
+                          color={theme.primary}
+                        />
+                      </TouchableOpacity>
+                    </View>
+
+                    {loadingActivities ? (
+                      <ActivityIndicator
+                        color={theme.primary}
+                        style={{ paddingVertical: 18 }}
+                      />
+                    ) : activityError ? (
+                      <View style={styles.premiumEmpty}>
+                        <Text style={styles.premiumSectionHint}>
+                          {activityError}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() =>
+                            getTicketActivity(selectedComplaint._id)
+                          }
+                          style={{ marginTop: 10 }}
+                        >
+                          <Text style={styles.premiumRetry}>Retry</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : ticketActivities.length === 0 ? (
+                      <View style={styles.premiumEmpty}>
+                        <Text style={styles.premiumSectionHint}>
+                          No activity has been recorded yet.
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={{ paddingTop: 4 }}>
+                        {ticketActivities.map((activity, index) => {
+                          const actorName =
+                            activity.actor?.userName ||
+                            activity.actor?.name ||
+                            'Unknown user';
+                          const oldStatus = activity.previousStatus
+                            ? getStatusLabel(activity.previousStatus)
+                            : '';
+                          const newStatus = activity.newStatus
+                            ? getStatusLabel(activity.newStatus)
+                            : '';
+
+                          return (
+                            <View
+                              key={
+                                activity.id || `${activity.createdAt}-${index}`
+                              }
+                              style={{
+                                flexDirection: 'row',
+                                marginBottom:
+                                  index === ticketActivities.length - 1
+                                    ? 0
+                                    : 17,
+                              }}
+                            >
+                              <View style={{ width: 30, alignItems: 'center' }}>
+                                <View
+                                  style={{
+                                    width: 11,
+                                    height: 11,
+                                    borderRadius: 6,
+                                    marginTop: 4,
+                                    backgroundColor: theme.primary,
+                                  }}
+                                />
+                                {index !== ticketActivities.length - 1 && (
+                                  <View
+                                    style={{
+                                      width: 1,
+                                      flex: 1,
+                                      minHeight: 38,
+                                      marginTop: 5,
+                                      backgroundColor:
+                                        theme.border || '#E7E1D8',
+                                    }}
+                                  />
+                                )}
+                              </View>
+
+                              <View
+                                style={{
+                                  flex: 1,
+                                  padding: 12,
+                                  borderRadius: 13,
+                                  backgroundColor: theme.white,
+                                  borderWidth: 1,
+                                  borderColor: theme.border || '#E7E1D8',
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 13,
+                                    fontWeight: '700',
+                                    color: theme.text,
+                                  }}
+                                >
+                                  {actorName}
+                                  {activity.actor?.designation
+                                    ? ` · ${activity.actor.designation}`
+                                    : ''}
+                                </Text>
+                                {!!(oldStatus || newStatus) && (
+                                  <Text
+                                    style={{
+                                      marginTop: 5,
+                                      fontSize: 12,
+                                      lineHeight: 18,
+                                      color: theme.text,
+                                    }}
+                                  >
+                                    {oldStatus
+                                      ? `${oldStatus} → ${newStatus}`
+                                      : `Status set to ${newStatus}`}
+                                  </Text>
+                                )}
+                                {!!activity.remark && (
+                                  <Text
+                                    style={{
+                                      marginTop: 6,
+                                      fontSize: 13,
+                                      lineHeight: 19,
+                                      color: theme.text,
+                                    }}
+                                  >
+                                    {activity.remark}
+                                  </Text>
+                                )}
+                                <Text
+                                  style={{
+                                    marginTop: 8,
+                                    fontSize: 10,
+                                    color: theme.muted || '#8A8494',
+                                  }}
+                                >
+                                  {formatDate(activity.createdAt)} ·{' '}
+                                  {formatTime(activity.createdAt)}
+                                </Text>
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+
                   {/* MANAGEMENT — ROLE RESTRICTIONS PRESERVED */}
                   {(isAdmin || isEmployee) && (
                     <View style={styles.premiumSection}>
@@ -2069,7 +2344,9 @@ const ComplainPage = () => {
                             includeFontPadding: true,
                           }}
                         >
-                          {getStatusLabel(selectedComplaint.status)}
+                          {getStatusLabel(
+                            pendingStatusCode || selectedComplaint.status,
+                          )}
                         </Text>
                         <Ionicons
                           name="chevron-down"
@@ -2077,6 +2354,69 @@ const ComplainPage = () => {
                           color={'#8A8494'}
                         />
                       </TouchableOpacity>
+
+                      <View style={{ marginTop: 13 }}>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: theme.text,
+                            marginBottom: 7,
+                          }}
+                        >
+                          Update remark
+                        </Text>
+                        <TextInput
+                          value={ticketRemark}
+                          onChangeText={setTicketRemark}
+                          placeholder="Write what was done or what changed..."
+                          placeholderTextColor={theme.muted || '#8A8494'}
+                          multiline
+                          textAlignVertical="top"
+                          editable={!savingTicketUpdate}
+                          style={{
+                            minHeight: 92,
+                            maxHeight: 150,
+                            paddingHorizontal: 13,
+                            paddingVertical: 11,
+                            borderRadius: 13,
+                            borderWidth: 1,
+                            borderColor: theme.border || '#E5DFD5',
+                            backgroundColor: theme.background,
+                            color: theme.text,
+                            fontSize: 13,
+                          }}
+                        />
+                        <TouchableOpacity
+                          style={[
+                            styles.premiumAssignButton,
+                            {
+                              marginTop: 10,
+                              opacity: savingTicketUpdate ? 0.65 : 1,
+                            },
+                          ]}
+                          activeOpacity={0.85}
+                          disabled={savingTicketUpdate}
+                          onPress={() =>
+                            updateStatus(
+                              selectedComplaint._id,
+                              pendingStatusCode ||
+                                normalizeComplaintStatus(
+                                  selectedComplaint.status,
+                                ),
+                              ticketRemark,
+                            )
+                          }
+                        >
+                          {savingTicketUpdate ? (
+                            <ActivityIndicator color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.premiumAssignButtonText}>
+                              Save update
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   )}
 
@@ -2353,9 +2693,7 @@ const ComplainPage = () => {
                         key={option.value}
                         activeOpacity={0.75}
                         onPress={() => {
-                          if (selectedComplaint) {
-                            updateStatus(selectedComplaint._id, option.value);
-                          }
+                          setPendingStatusCode(option.value);
                           setActiveTicketDropdown(null);
                         }}
                         style={{
